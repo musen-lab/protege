@@ -14,6 +14,10 @@ for agents that exchange JSON with a model.
 These modules have no dependency on an AI framework. The API uses Protégé's editor
 modules for plugin lifecycle and window access; editor modules do not depend on AI.
 
+Core includes `search_entities`, `get_class_hierarchy` (parents and children),
+`get_annotations`, and `get_entity_axioms`. See the [query tool guide](docs/query-tools.md)
+for inputs, scope, limits, and examples.
+
 ## Add a tool
 
 Start with the [example plugin](../protege-ai-example/README.md).
