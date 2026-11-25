@@ -79,6 +79,13 @@ public final class ClassHierarchyTool implements AgentTool<ClassHierarchyTool.Ar
 
     @Override
     public Result execute(Arguments arguments) throws AgentToolException, InterruptedException {
+        if (arguments.classIri() == null) {
+            throw QueryContext.invalid("/classIri", "classIri must be a full absolute class IRI.");
+        }
+        QueryContext.iri(arguments.classIri().getIRI().toString(), "/classIri");
+        if (arguments.direction() == null) {
+            throw QueryContext.invalid("/direction", "direction must be PARENTS or CHILDREN.");
+        }
         var context = new QueryContext(activeOntology, arguments.includeImports(), arguments.limit());
         var results = new LimitedResults<Entity>(arguments.limit(), QueryContext.ENTITY_ORDER);
         for (var ontology : context.ontologies) {

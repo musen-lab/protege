@@ -12,19 +12,51 @@ loaded ontologies are excluded. The tools do not fetch missing imports.
 | `get_annotations` | `entityIri` | Annotation property IRIs, values, and source ontologies |
 | `get_entity_axioms` | `entityIri` | Axiom types, full-IRI OWL Functional Syntax, and source ontologies |
 
-All tools accept `limit` (default 100, range 1–1000) and `includeImports` (default
-false). Results have a `scope` stating the active ontology, import choice, and
+For JSON calls, all tools accept `limit` (default 100, range 1–1000) and
+`includeImports` (default false). Java callers construct the complete argument
+record explicitly; defaults are not applied by the Java registry.
+Results have a `scope` stating the active ontology, import choice, and
 `ASSERTED` semantics. `truncated` is true when distinct result rows were omitted.
 Limits apply to rows, not bytes, and do not shorten an individual axiom or literal.
 The tools retain at most `limit` result rows while selecting them; OWL API indexes
 and individual values still consume memory. There is no pagination.
 
-No match returns an empty list. Wrong types and missing required fields are
-rejected by the registry. Blank searches, malformed IRIs, and out-of-range limits
+No match returns an empty list. Wrong JSON types and missing required fields are
+rejected by the JSON service. Blank searches, malformed IRIs, and out-of-range limits
 return `INVALID_ARGUMENT` with the field location. No active ontology returns
 `NO_ACTIVE_ONTOLOGY`. Use full IRIs: labels and prefixed names are not expanded.
 An IRI such as `pizza:Pizza` is treated literally as an absolute IRI with scheme
 `pizza`, not as an ontology prefix.
+
+## Calling the tools
+
+Obtain the two services on Swing's thread and retain them:
+
+```java
+ToolRegistry registry = AgentToolServices.getRegistry(editorKit);
+JsonToolService jsonTools = AgentToolServices.getJsonTools(editorKit);
+```
+
+Use the JSON service for model calls and generated input/output schemas:
+
+```java
+var schemas = jsonTools.findSchemas("search_entities");
+AgentToolResult result = jsonTools.execute("search_entities", "{\"query\":\"Margherita\"}");
+```
+
+Java callers can pass an argument record directly:
+
+```java
+var arguments = new SearchEntitiesTool.Arguments(
+        "Margherita", List.of(), SearchEntitiesTool.MatchMode.EXACT, false, 100);
+ToolExecutionResult result = registry.execute("search_entities", arguments);
+```
+
+Both paths use the same registered tools. JSON calls apply defaults, convert
+arguments, and validate schemas. Java calls check the argument/result classes
+and rely on tools for query-specific checks. Both return `ToolFailure` on failure;
+success is `AgentToolResult.Success` for JSON and `ToolExecutionResult.Success`
+for Java. Keep expensive calls off Swing's thread.
 
 ## Search
 
@@ -103,7 +135,7 @@ timeouts, and cancellation are owned by #56; the current registry runs on the
 caller's thread, so expensive calls belong on a worker thread. Selecting an
 ontology once does not freeze it against concurrent edits.
 
-Tests run without a window, network, or model. They check known Pizza answers,
+Tests run without a window, network, or model. They check both Java and JSON calls, known Pizza answers,
 imports, shared labels, punning, annotation value kinds, invalid input, limits,
 active-ontology changes, and discovery from the shipped extension declarations.
 The loader test substitutes the OSGi runtime; a live packaged desktop check is

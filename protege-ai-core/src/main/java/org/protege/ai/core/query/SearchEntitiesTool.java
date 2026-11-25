@@ -96,8 +96,11 @@ public final class SearchEntitiesTool implements AgentTool<SearchEntitiesTool.Ar
 
     @Override
     public Result execute(Arguments arguments) throws AgentToolException, InterruptedException {
-        if (arguments.query().isBlank()) {
+        if (arguments.query() == null || arguments.query().isBlank()) {
             throw QueryContext.invalid("/query", "query must not be blank.");
+        }
+        if (arguments.matchMode() == null) {
+            throw QueryContext.invalid("/matchMode", "matchMode must be EXACT or CONTAINS.");
         }
         var context = new QueryContext(activeOntology, arguments.includeImports(), arguments.limit());
         String query = arguments.query().strip().toLowerCase(Locale.ROOT);

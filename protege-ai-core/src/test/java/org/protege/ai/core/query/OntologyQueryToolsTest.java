@@ -4,6 +4,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.protege.ai.api.*;
+import org.protege.ai.core.AgentToolJsonService;
 import org.protege.ai.core.AgentToolRegistry;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.io.StringDocumentSource;
@@ -14,10 +15,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.*;
-import static org.protege.ai.api.AgentToolResult.Status.*;
+import static org.protege.ai.api.ToolStatus.*;
 import static org.protege.ai.core.query.QueryResults.*;
 
-/** Checks asserted answers and import scope through the same JSON registry used by callers. */
+/** Checks asserted answers and import scope through the Java registry and JSON service. */
 public class OntologyQueryToolsTest {
 
     private static final String PIZZA = "http://example.invalid/ontologies/pizza/2005/10/18/pizza.owl#";
@@ -28,6 +29,7 @@ public class OntologyQueryToolsTest {
     private OWLOntology imported;
     private AtomicReference<OWLOntology> active;
     private AgentToolRegistry registry;
+    private AgentToolJsonService jsonTools;
 
     @Before
     public void setUp() throws Exception {
@@ -38,15 +40,16 @@ public class OntologyQueryToolsTest {
         imported = manager.createOntology(IRI.create(NS + "imported"));
         manager.applyChange(new AddImport(root, df.getOWLImportsDeclaration(IRI.create(NS + "imported"))));
         active = new AtomicReference<>(root);
-        registry = new AgentToolRegistry(List.of(
+        jsonTools = new AgentToolJsonService(List.of(
                 source(new SearchEntitiesTool(active::get)), source(new ClassHierarchyTool(active::get)),
                 source(new GetAnnotationsTool(active::get)), source(new GetEntityAxiomsTool(active::get))));
+        registry = jsonTools.registry();
         assertEquals(4, registry.listTools().size());
     }
 
     @After
     public void tearDown() {
-        registry.dispose();
+        jsonTools.dispose();
     }
 
     private <I, O> AgentToolSource<I, O> source(AgentTool<I, O> tool) {
@@ -58,7 +61,7 @@ public class OntologyQueryToolsTest {
     }
 
     private <T> T call(String name, String json, Class<T> type) {
-        var result = registry.execute(name, json);
+        var result = jsonTools.execute(name, json);
         assertEquals(result.content(), SUCCESS, result.status());
         return type.cast(((AgentToolResult.Success<?>) result).value());
     }
@@ -83,6 +86,66 @@ public class OntologyQueryToolsTest {
 
     private List<String> iris(List<Entity> entities) {
         return entities.stream().map(Entity::iri).toList();
+    }
+
+    private record Invocation(String name, Object arguments, String json) {
+    }
+
+    @Test
+    public void javaAndJsonCallsReturnTheSameAnswersForEveryTool() {
+        add(root, df.getOWLSubClassOfAxiom(cls("A"), cls("B")));
+        label(root, "A", "Example", "en");
+        var calls = List.of(
+                new Invocation("search_entities", new SearchEntitiesTool.Arguments("Example", List.of(),
+                        SearchEntitiesTool.MatchMode.EXACT, false, 100),
+                        "{\"query\":\"Example\",\"matchMode\":\"EXACT\"}"),
+                new Invocation("get_class_hierarchy", new ClassHierarchyTool.Arguments(cls("A"),
+                        ClassHierarchyTool.Direction.PARENTS, false, 100),
+                        "{\"classIri\":\"" + NS + "A\",\"direction\":\"PARENTS\"}"),
+                new Invocation("get_class_hierarchy", new ClassHierarchyTool.Arguments(cls("B"),
+                        ClassHierarchyTool.Direction.CHILDREN, false, 100),
+                        "{\"classIri\":\"" + NS + "B\",\"direction\":\"CHILDREN\"}"),
+                new Invocation("get_annotations", new GetAnnotationsTool.Arguments(NS + "A", List.of(), false, 100),
+                        "{\"entityIri\":\"" + NS + "A\"}"),
+                new Invocation("get_entity_axioms", new GetEntityAxiomsTool.Arguments(NS + "A", false, 100),
+                        "{\"entityIri\":\"" + NS + "A\"}"));
+        for (var invocation : calls) {
+            var javaResult = registry.execute(invocation.name(), invocation.arguments());
+            var jsonResult = jsonTools.execute(invocation.name(), invocation.json());
+            assertEquals(invocation.name(), SUCCESS, javaResult.status());
+            assertEquals(invocation.name(), SUCCESS, jsonResult.status());
+            assertEquals(((AgentToolResult.Success<?>) jsonResult).value(),
+                    ((ToolExecutionResult.Success<?>) javaResult).value());
+        }
+    }
+
+    @Test
+    public void javaCallsReportInvalidArgumentsWithoutRelyingOnJsonValidation() {
+        assertJavaArgumentError("search_entities", new SearchEntitiesTool.Arguments(null, List.of(),
+                SearchEntitiesTool.MatchMode.EXACT, false, 100), "/query");
+        assertJavaArgumentError("search_entities", new SearchEntitiesTool.Arguments("A", List.of(), null, false, 100),
+                "/matchMode");
+        assertJavaArgumentError("get_class_hierarchy", new ClassHierarchyTool.Arguments(null,
+                ClassHierarchyTool.Direction.PARENTS, false, 100), "/classIri");
+        assertJavaArgumentError("get_class_hierarchy", new ClassHierarchyTool.Arguments(cls("A"), null, false, 100),
+                "/direction");
+        assertJavaArgumentError("get_class_hierarchy", new ClassHierarchyTool.Arguments(df.getOWLClass(IRI.create("relative")),
+                ClassHierarchyTool.Direction.PARENTS, false, 100), "/classIri");
+        assertJavaArgumentError("get_annotations", new GetAnnotationsTool.Arguments("relative", List.of(), false, 100),
+                "/entityIri");
+        assertJavaArgumentError("get_entity_axioms", new GetEntityAxiomsTool.Arguments(NS + "A", false, 0), "/limit");
+        var javaFailure = (ToolFailure) registry.execute("get_entity_axioms",
+                new GetEntityAxiomsTool.Arguments("relative", false, 100));
+        var jsonFailure = (ToolFailure) jsonTools.execute("get_entity_axioms", "{\"entityIri\":\"relative\"}");
+        assertEquals(javaFailure, jsonFailure);
+        assertEquals(INVALID_INPUT, registry.execute("get_entity_axioms", "{\"entityIri\":\"urn:A\"}").status());
+    }
+
+    private void assertJavaArgumentError(String name, Object arguments, String field) {
+        var failure = (ToolFailure) registry.execute(name, arguments);
+        assertEquals(TOOL_ERROR, failure.status());
+        assertEquals("INVALID_ARGUMENT", failure.code());
+        assertEquals(field, failure.details().getFirst().field());
     }
 
     @Test
@@ -327,23 +390,23 @@ public class OntologyQueryToolsTest {
 
     @Test
     public void invalidInputsIdentifyTheProblemAndTheNextCallStillWorks() {
-        assertEquals(INVALID_INPUT, registry.execute("search_entities", "{}").status());
-        assertEquals(INVALID_INPUT, registry.execute("get_class_hierarchy", "{\"classIri\":42,\"direction\":\"PARENTS\"}").status());
-        assertEquals(INVALID_INPUT, registry.execute("get_class_hierarchy", "{\"classIri\":\"relative\",\"direction\":\"PARENTS\"}").status());
-        assertEquals(INVALID_INPUT, registry.execute("get_class_hierarchy", "{\"classIri\":\"urn:A\",\"direction\":\"ANCESTORS\"}").status());
-        assertEquals(INVALID_INPUT, registry.execute("get_annotations", "{\"entityIri\":false}").status());
-        assertEquals(INVALID_INPUT, registry.execute("get_entity_axioms", "{\"entityIri\":null}").status());
-        assertEquals(INVALID_INPUT, registry.execute("search_entities", "{\"query\":\"A\",\"extra\":true}").status());
+        assertEquals(INVALID_INPUT, jsonTools.execute("search_entities", "{}").status());
+        assertEquals(INVALID_INPUT, jsonTools.execute("get_class_hierarchy", "{\"classIri\":42,\"direction\":\"PARENTS\"}").status());
+        assertEquals(INVALID_INPUT, jsonTools.execute("get_class_hierarchy", "{\"classIri\":\"relative\",\"direction\":\"PARENTS\"}").status());
+        assertEquals(INVALID_INPUT, jsonTools.execute("get_class_hierarchy", "{\"classIri\":\"urn:A\",\"direction\":\"ANCESTORS\"}").status());
+        assertEquals(INVALID_INPUT, jsonTools.execute("get_annotations", "{\"entityIri\":false}").status());
+        assertEquals(INVALID_INPUT, jsonTools.execute("get_entity_axioms", "{\"entityIri\":null}").status());
+        assertEquals(INVALID_INPUT, jsonTools.execute("search_entities", "{\"query\":\"A\",\"extra\":true}").status());
         assertArgumentError("search_entities", "{\"query\":\"   \"}", "/query");
         assertArgumentError("search_entities", "{\"query\":\"A\",\"limit\":0}", "/limit");
         assertArgumentError("get_class_hierarchy", "{\"classIri\":\"urn:A\",\"direction\":\"PARENTS\",\"limit\":1001}", "/limit");
         assertArgumentError("get_annotations", "{\"entityIri\":\"urn:A\",\"propertyIris\":[\"bad iri\"]}", "/propertyIris/0");
         assertArgumentError("get_entity_axioms", "{\"entityIri\":\"relative\"}", "/entityIri");
-        assertTrue(registry.execute("search_entities", "{\"query\":\"A\"}").isSuccess());
+        assertTrue(jsonTools.execute("search_entities", "{\"query\":\"A\"}").isSuccess());
     }
 
     private void assertArgumentError(String tool, String json, String field) {
-        var result = (AgentToolResult.Failure) registry.execute(tool, json);
+        var result = (ToolFailure) jsonTools.execute(tool, json);
         assertEquals(TOOL_ERROR, result.status());
         assertEquals("INVALID_ARGUMENT", result.code());
         assertEquals(field, result.details().getFirst().field());
@@ -363,7 +426,7 @@ public class OntologyQueryToolsTest {
         assertNull(anonymous.scope().activeOntology().ontologyIri());
         assertNotNull(anonymous.scope().activeOntology().documentIri());
         active.set(null);
-        var failure = (AgentToolResult.Failure) registry.execute("search_entities", "{\"query\":\"First\"}");
+        var failure = (ToolFailure) jsonTools.execute("search_entities", "{\"query\":\"First\"}");
         assertEquals("NO_ACTIVE_ONTOLOGY", failure.code());
     }
 
@@ -380,7 +443,7 @@ public class OntologyQueryToolsTest {
             var interrupted = executor.submit(() -> {
                 Thread.currentThread().interrupt();
                 try {
-                    var result = registry.execute("search_entities", "{\"query\":\"A\"}");
+                    var result = jsonTools.execute("search_entities", "{\"query\":\"A\"}");
                     assertTrue(Thread.currentThread().isInterrupted());
                     return result.status();
                 } finally {

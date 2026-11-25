@@ -2,6 +2,8 @@ package org.protege.ai.core;
 
 import org.eclipse.core.runtime.IExtension;
 import org.junit.Test;
+import org.protege.ai.api.JsonToolService;
+import org.protege.ai.api.ToolExecutionResult;
 import org.protege.ai.core.query.ClassHierarchyTool;
 import org.protege.ai.core.query.SearchEntitiesTool;
 import org.protege.editor.core.Disposable;
@@ -11,10 +13,12 @@ import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.IRI;
 
 import javax.xml.parsers.DocumentBuilderFactory;
+import javax.swing.SwingUtilities;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 import static org.junit.Assert.*;
@@ -61,34 +65,53 @@ public class OntologyQueryPluginTest {
         });
 
         try (var runtime = new TestPluginRuntime(extensions.toArray(IExtension[]::new))) {
-            var first = AgentToolRegistry.getRegistry(window(firstModel));
-            var second = AgentToolRegistry.getRegistry(window(secondModel));
+            var first = services(window(firstModel));
+            var second = services(window(secondModel));
             try {
                 verify(firstModel, never()).getActiveOntology();
                 verify(secondModel, never()).getActiveOntology();
                 assertEquals(Set.of("search_entities", "get_class_hierarchy", "get_annotations", "get_entity_axioms"),
-                        first.listTools().stream().map(d -> d.name()).collect(Collectors.toSet()));
-                for (var definition : first.listTools()) {
-                    assertTrue(first.findSchemas(definition.name()).isPresent());
+                        first.registry().listTools().stream().map(d -> d.name()).collect(Collectors.toSet()));
+                for (var definition : first.registry().listTools()) {
+                    assertTrue(first.jsonTools().findSchemas(definition.name()).isPresent());
                 }
                 var query = "{\"classIri\":\"urn:Child\",\"direction\":\"PARENTS\"}";
-                var result = first.execute("get_class_hierarchy", query);
+                var result = first.jsonTools().execute("get_class_hierarchy", query);
                 assertTrue(result.content(), result.isSuccess());
                 var value = (ClassHierarchyTool.Result) ((org.protege.ai.api.AgentToolResult.Success<?>) result).value();
                 assertEquals("urn:Parent", value.classes().getFirst().iri());
-                assertTrue(second.execute("get_class_hierarchy", query).content().contains("\"classes\":[]"));
+                var javaResult = first.registry().execute("get_class_hierarchy", new ClassHierarchyTool.Arguments(
+                        df.getOWLClass(IRI.create("urn:Child")), ClassHierarchyTool.Direction.PARENTS, false, 100));
+                assertTrue(javaResult.isSuccess());
+                assertEquals(value, ((ToolExecutionResult.Success<?>) javaResult).value());
+                assertTrue(second.jsonTools().execute("get_class_hierarchy", query).content().contains("\"classes\":[]"));
                 doAnswer(call -> {
                     assertTrue(javax.swing.SwingUtilities.isEventDispatchThread());
                     return secondOntology;
                 }).when(firstModel).getActiveOntology();
-                var search = first.execute("search_entities", "{\"query\":\"Child\"}");
+                var search = first.jsonTools().execute("search_entities", "{\"query\":\"Child\"}");
                 assertTrue(search.isSuccess());
                 assertTrue(((SearchEntitiesTool.Result) ((org.protege.ai.api.AgentToolResult.Success<?>) search).value()).entities().isEmpty());
             } finally {
-                first.dispose();
-                second.dispose();
+                first.registry().dispose();
+                second.registry().dispose();
             }
         }
+    }
+
+    private record WindowTools(AgentToolRegistry registry, JsonToolService jsonTools) {
+    }
+
+    private WindowTools services(OWLEditorKit kit) throws Exception {
+        var services = new AtomicReference<WindowTools>();
+        SwingUtilities.invokeAndWait(() -> {
+            var registry = AgentToolServices.getRegistry(kit);
+            var jsonTools = AgentToolServices.getJsonTools(kit);
+            assertSame(registry, AgentToolServices.getRegistry(kit));
+            assertSame(jsonTools, AgentToolServices.getJsonTools(kit));
+            services.set(new WindowTools(registry, jsonTools));
+        });
+        return services.get();
     }
 
     private OWLEditorKit window(OWLModelManager model) {

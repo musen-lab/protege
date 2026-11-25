@@ -1,7 +1,7 @@
 package org.protege.ai.core.query;
 
 import org.protege.ai.api.AgentToolException;
-import org.protege.ai.api.AgentToolResult.ErrorDetail;
+import org.protege.ai.api.ToolFailure.Detail;
 import org.semanticweb.owlapi.model.*;
 
 import java.net.URI;
@@ -60,7 +60,7 @@ final class QueryContext {
     }
 
     static AgentToolException invalid(String field, String message) {
-        return new AgentToolException("INVALID_ARGUMENT", message, List.of(new ErrorDetail(field, message)));
+        return new AgentToolException("INVALID_ARGUMENT", message, List.of(new Detail(field, message)));
     }
 
     static void checkInterrupted() throws InterruptedException {
