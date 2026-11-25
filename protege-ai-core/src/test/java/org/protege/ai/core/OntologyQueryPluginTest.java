@@ -44,7 +44,7 @@ public class OntologyQueryPluginTest {
                 }
             }
         }
-        assertEquals(4, extensions.size());
+        assertEquals(10, extensions.size());
         var owlManager = OWLManager.createOWLOntologyManager();
         var firstOntology = owlManager.createOntology(IRI.create("urn:first"));
         var secondOntology = owlManager.createOntology(IRI.create("urn:second"));
@@ -70,7 +70,9 @@ public class OntologyQueryPluginTest {
             try {
                 verify(firstModel, never()).getActiveOntology();
                 verify(secondModel, never()).getActiveOntology();
-                assertEquals(Set.of("search_entities", "get_class_hierarchy", "get_annotations", "get_entity_axioms"),
+                assertEquals(Set.of("search_entities", "get_class_hierarchy", "get_annotations", "get_entity_axioms",
+                                "get_ontology_info", "get_entity_summary", "get_property_details", "get_class_restrictions",
+                                "get_individual_details", "get_equivalent_classes"),
                         first.registry().listTools().stream().map(d -> d.name()).collect(Collectors.toSet()));
                 for (var definition : first.registry().listTools()) {
                     assertTrue(first.jsonTools().findSchemas(definition.name()).isPresent());

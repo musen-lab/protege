@@ -14,9 +14,10 @@ for agents that exchange JSON with a model.
 These modules have no dependency on an AI framework. The API uses Protégé's editor
 modules for plugin lifecycle and window access; editor modules do not depend on AI.
 
-Core includes `search_entities`, `get_class_hierarchy` (parents and children),
-`get_annotations`, and `get_entity_axioms`. See the [query tool guide](docs/query-tools.md)
-for inputs, scope, limits, and examples.
+Core includes ten read-only query tools: search, hierarchy, annotations, axioms,
+ontology information, entity summaries, property details, restrictions,
+individual details, and equivalent classes. See the [query tool guide](docs/query-tools.md)
+for names, inputs, scope, limits, and examples.
 
 ## Add a tool
 

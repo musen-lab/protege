@@ -96,4 +96,26 @@ public final class QueryResults {
      */
     public record Axiom(String type, String functionalSyntax, OntologySource source) {
     }
+
+    /**
+     * A named term or an anonymous expression, with its complete OWL syntax.
+     * @param type expression kind
+     * @param iri full identifier for a named value, otherwise null
+     * @param functionalSyntax expression written with full IRIs
+     */
+    public record Expression(String type, @ToolNullable String iri, String functionalSyntax) {
+    }
+
+    /**
+     * A recorded relationship with its original axiom and source.
+     * @param relation relationship or characteristic name
+     * @param propertyIri property involved, or null for a class relationship
+     * @param inverseProperty whether the property expression is an inverse
+     * @param expression related class, data range, or property, when applicable
+     * @param value individual or literal value, when applicable
+     * @param axiom complete source axiom
+     */
+    public record Fact(String relation, @ToolNullable String propertyIri, boolean inverseProperty,
+                       @ToolNullable Expression expression, @ToolNullable AnnotationValue value, Axiom axiom) {
+    }
 }

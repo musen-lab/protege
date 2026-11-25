@@ -14,6 +14,24 @@
     <extension id="GetEntityAxioms" point="org.protege.ai.core.AgentTool">
         <class value="org.protege.ai.core.query.GetEntityAxiomsToolFactory"/>
     </extension>
+    <extension id="OntologyInfoTool" point="org.protege.ai.core.AgentTool">
+        <class value="org.protege.ai.core.query.OntologyInfoToolFactory"/>
+    </extension>
+    <extension id="EntitySummaryTool" point="org.protege.ai.core.AgentTool">
+        <class value="org.protege.ai.core.query.EntitySummaryToolFactory"/>
+    </extension>
+    <extension id="PropertyDetailsTool" point="org.protege.ai.core.AgentTool">
+        <class value="org.protege.ai.core.query.PropertyDetailsToolFactory"/>
+    </extension>
+    <extension id="ClassRestrictionsTool" point="org.protege.ai.core.AgentTool">
+        <class value="org.protege.ai.core.query.ClassRestrictionsToolFactory"/>
+    </extension>
+    <extension id="IndividualDetailsTool" point="org.protege.ai.core.AgentTool">
+        <class value="org.protege.ai.core.query.IndividualDetailsToolFactory"/>
+    </extension>
+    <extension id="EquivalentClassesTool" point="org.protege.ai.core.AgentTool">
+        <class value="org.protege.ai.core.query.EquivalentClassesToolFactory"/>
+    </extension>
     <extension id="AgentToolRegistryInitializer" point="org.protege.editor.core.application.EditorKitHook">
         <class value="org.protege.ai.core.AgentToolRegistryInitializer"/>
         <editorKitId value="OWLEditorKit"/>

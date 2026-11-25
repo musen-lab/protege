@@ -11,6 +11,12 @@ loaded ontologies are excluded. The tools do not fetch missing imports.
 | `get_class_hierarchy` | `classIri`, `direction` | Direct named parents or children, with IRIs, types, and labels |
 | `get_annotations` | `entityIri` | Annotation property IRIs, values, and source ontologies |
 | `get_entity_axioms` | `entityIri` | Axiom types, full-IRI OWL Functional Syntax, and source ontologies |
+| `get_ontology_info` | None | Ontology identifiers, imports, stored prefixes, and complete counts |
+| `get_entity_summary` | `entityIri` | Entity types, labels, definitions, direct parents, and counts |
+| `get_property_details` | `propertyIri` | Domains, ranges, inverses, characteristics, and direct property hierarchy |
+| `get_class_restrictions` | `classIri` | Restriction kind, property, filler, cardinality/value, and nesting context |
+| `get_individual_details` | `individualIri` | Recorded types and outgoing object/data property assertions |
+| `get_equivalent_classes` | `classIri` | Named and anonymous equivalent expressions with source axioms |
 
 For JSON calls, all tools accept `limit` (default 100, range 1–1000) and
 `includeImports` (default false). Java callers construct the complete argument
@@ -20,6 +26,9 @@ Results have a `scope` stating the active ontology, import choice, and
 Limits apply to rows, not bytes, and do not shorten an individual axiom or literal.
 The tools retain at most `limit` result rows while selecting them; OWL API indexes
 and individual values still consume memory. There is no pagination.
+For combined results, the limit applies separately to each variable-length list;
+`truncated` is true if any list was shortened. Complete counts may inspect and
+deduplicate all scoped content; they are not limited by `limit`.
 
 No match returns an empty list. Wrong JSON types and missing required fields are
 rejected by the JSON service. Blank searches, malformed IRIs, and out-of-range limits
@@ -125,6 +134,63 @@ Sources carry ontology IRI, version IRI, and document IRI. Missing ontology or
 version IRIs are null; document IRIs distinguish anonymous sources within the
 loaded workspace. Anonymous-node identifiers are local to their source, not
 identifiers to reuse across independently loaded documents.
+
+## Ontology information and summaries
+
+`get_ontology_info` accepts `{}`. It returns the active ontology's identity in
+`scope`, complete counts, declared imports with a `loaded` flag, and stored
+prefixes. With imports enabled, lists identify their source ontology. Counts
+deduplicate entities by IRI and type; identical axioms in two sources count
+twice. Missing imports are reported without fetching them. The fixed six-row
+entity-count list is never shortened.
+
+`get_entity_summary` accepts `{"entityIri":"http://example.org/Pizza"}`.
+It returns every entity type at that IRI, literal labels, literal definitions
+from IAO `IAO_0000115` or SKOS `definition`, direct named parents for classes,
+and complete annotation/reference counts. It does not treat every comment as
+a definition or follow inherited statements. `found` is true when the IRI has
+an entity type or references in recorded axioms; an IRI used only in annotations
+can therefore have references without an entity type. Unknown IRIs have
+`found=false` and empty lists.
+
+## Property and individual details
+
+`get_property_details` accepts `{"propertyIri":"http://example.org/hasPart"}`.
+It supports object, data, and annotation properties. Facts use relations
+`DOMAIN`, `RANGE`, `INVERSE`, `SUPERPROPERTY`, and `SUBPROPERTY`. Characteristics
+use OWL axiom type names, such as `FunctionalObjectProperty`. Each fact includes
+the original axiom and source. Complex ranges and inverse property expressions
+retain their full OWL syntax. Property chains, equivalence expansion, and
+inherited domains/ranges are excluded.
+
+`get_individual_details` accepts `{"individualIri":"http://example.org/example"}`.
+It returns recorded `TYPE`, `OBJECT_VALUE`, and `DATA_VALUE` facts. Types may be
+anonymous class expressions. Values preserve named or anonymous individuals,
+literal text, datatype, and language. Object property assertions retain an
+inverse flag when written with an inverse property. Incoming links, negative
+assertions, and facts obtained through `sameAs` or reasoning are excluded.
+
+## Equivalent classes and restrictions
+
+Both tools accept `{"classIri":"http://example.org/Pizza"}`.
+
+`get_equivalent_classes` reads `EquivalentClasses` axioms in which the queried
+class is a direct named operand. It returns each other operand, retaining the
+whole axiom so multi-class equivalences and anonymous expressions remain clear.
+It does not compute transitive equivalence or match a class nested in another
+expression.
+
+`get_class_restrictions` examines the class's explicit superclasses and other
+operands of its equivalence axioms. Each restriction has a kind, property IRI,
+inverse flag, filler, cardinality, or has-value as appropriate. Named fillers
+have IRIs; complex fillers retain full OWL syntax. It covers object/data some,
+all, min/max/exact cardinality, has-value, and object self restrictions.
+
+The nesting `path` distinguishes a top-level restriction from one inside an
+intersection, union, complement, or another restriction's filler. A restriction
+inside a union or negation is not an unconditional constraint on the class.
+The complete source axiom is always included. Restrictions inherited through
+named parents are excluded.
 
 ## Execution and tests
 
