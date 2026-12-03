@@ -92,6 +92,27 @@ For discovery, use `registry.listTools()` or `registry.findTool(name)`. Get the
 generated input and output JSON Schemas from `jsonTools.findSchemas(name)`.
 Agents can depend on `protege-ai-api`; desktop code uses core to obtain the services.
 
+To obtain all definitions as one JSON document, call `jsonTools.exportDefinitions()`.
+It returns an array with `name`, `description`, and `inputSchema` for each registered
+tool. The schema is a nested JSON object, not an escaped string. For example:
+
+```json
+[
+  {
+    "name": "echo",
+    "description": "Return the supplied text",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "string"
+    }
+  }
+]
+```
+
+The export takes a snapshot in registration order and does not run tools. Empty or
+closed registries return `[]`. Adapters translate this catalog to their model's
+format; it contains no AI-framework-specific fields.
+
 Already have Java arguments? Call `registry.execute(name, arguments)`. It returns
 `ToolExecutionResult.Success` with the Java result, or the same `ToolFailure` type.
 This path checks the declared Java input and result classes. It does not apply

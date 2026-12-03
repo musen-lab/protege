@@ -9,6 +9,12 @@ public interface JsonToolService {
     Optional<AgentToolSchemas> findSchemas(String name);
 
     /**
+     * Returns a JSON array with each registered tool's name, description, and inputSchema (a JSON object).
+     * Takes a snapshot in registration order without invoking tools. Empty or closed registries return [].
+     */
+    String exportDefinitions();
+
+    /**
      * Applies defaults, validates input, runs the tool, and validates its serialized result.
      * Success retains both the original Java result and JSON. Failures use the shared ToolFailure type.
      * Runs on the caller's thread; keep expensive calls off Swing's thread.
