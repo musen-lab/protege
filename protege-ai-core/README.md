@@ -16,7 +16,9 @@ modules for plugin lifecycle and window access; editor modules do not depend on 
 
 ## Add a tool
 
-Start with the [example plugin](../protege-ai-example/README.md).
+To create your own tool plugin, use the [example plugin](../protege-ai-example/README.md)
+as a reference and follow the steps below. You can copy and adapt its code;
+running the example first is optional.
 
 1. **Define the input and result.** Use Java records or classes with
    [supported field types](docs/tool-contract.md#supported-types).
