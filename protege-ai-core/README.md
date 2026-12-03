@@ -57,6 +57,10 @@ Core returns `TOOL_ERROR` with that code and message. Unexpected exceptions retu
 `EXECUTION_ERROR` with a reference to the full error in the application log.
 See [failure handling](docs/tool-contract.md#validation-and-failures).
 
+For ontology queries, follow [Writing an ontology tool](docs/ontology-tools.md):
+choose the ontology and import scope, explain whether results are asserted or
+inferred, limit large results, and account for the current execution safeguards.
+
 ## Call a tool
 
 Obtain the services on the Swing thread, normally in a hook's `initialise()`, and
