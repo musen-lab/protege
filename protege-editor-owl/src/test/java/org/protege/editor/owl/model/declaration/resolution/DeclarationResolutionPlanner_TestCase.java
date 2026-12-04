@@ -306,7 +306,7 @@ public class DeclarationResolutionPlanner_TestCase {
         manager.addAxiom(owner, factory.getOWLSubClassOfAxiom(entity, factory.getOWLThing()));
         manager.addAxiom(sibling, factory.getOWLSubClassOfAxiom(entity, factory.getOWLThing()));
         MissingDeclarationFinding before = check().getMissing().getFindings().get(0);
-        assertFalse(before.getPlacementOntology().isPresent());
+        assertEquals(java.util.Optional.of(root.getOntologyID()), before.getPlacementOntology());
         manager.applyChange(new AddImport(sibling, factory.getOWLImportsDeclaration(
                 owner.getOntologyID().getOntologyIRI().get())));
         MissingDeclarationFinding after = check().getMissing().getFindings().get(0);

@@ -286,7 +286,7 @@ public class DeclarationResolutionActions_TestCase {
     }
 
     @Test
-    public void shouldNotInventASuggestionForSiblingMentions() throws Exception {
+    public void shouldSuggestTheCurrentOntologyForSiblingMentionsAndAllowAnOverride() throws Exception {
         OWLOntology sibling = ontologies.createOntology(IRI.create("http://example.org/sibling"));
         ontologies.applyChange(new AddImport(root, factory.getOWLImportsDeclaration(
                 sibling.getOntologyID().getOntologyIRI().get())));
@@ -295,9 +295,12 @@ public class DeclarationResolutionActions_TestCase {
         ontologies.addAxiom(sibling, factory.getOWLSubClassOfAxiom(ambiguous, factory.getOWLThing()));
         click("Refresh");
         click("Resolve all…");
-        assertEquals(Optional.empty(), prompts.suggestions.get(ambiguous));
+        assertEquals(Optional.of(root.getOntologyID()), prompts.suggestions.get(ambiguous));
         assertEquals(2, prompts.choices);
         assertEquals(1, batches.size());
+        assertEquals(owner, prompts.preview.getDestinations().get(ambiguous));
+        assertTrue(owner.containsAxiom(factory.getOWLDeclarationAxiom(ambiguous)));
+        assertTrue(root.getDeclarationAxioms(ambiguous).isEmpty());
     }
 
     @Test
@@ -382,22 +385,47 @@ public class DeclarationResolutionActions_TestCase {
     }
 
     @Test
-    public void shouldRejectAcceptAllIfAnyMissingSuggestionIsAmbiguous() throws Exception {
+    public void shouldPreviewAndConfirmTheCurrentOntologyDefaultForAmbiguousSuggestions() throws Exception {
         OWLOntology sibling = ontologies.createOntology(IRI.create("http://example.org/sibling"));
         ontologies.applyChange(new AddImport(root, factory.getOWLImportsDeclaration(
                 sibling.getOntologyID().getOntologyIRI().get())));
         OWLClass ambiguous = factory.getOWLClass(IRI.create("urn:ambiguous"));
         ontologies.addAxiom(owner, factory.getOWLSubClassOfAxiom(ambiguous, factory.getOWLThing()));
         ontologies.addAxiom(sibling, factory.getOWLSubClassOfAxiom(ambiguous, factory.getOWLThing()));
+        prompts.approve = false;
+        click("Refresh");
+        click("Accept and resolve all…");
+        assertTrue(batches.isEmpty());
+        assertNotNull(prompts.preview);
+        assertEquals(root, prompts.preview.getDestinations().get(ambiguous));
+        assertEquals(0, prompts.choices);
+        assertEquals(0, prompts.misplacedChoices);
+        assertTrue(prompts.errors.toString(), prompts.errors.isEmpty());
+        assertTrue(root.getDeclarationAxioms(ambiguous).isEmpty());
+        prompts.approve = true;
+        click("Accept and resolve all…");
+        assertEquals(1, batches.size());
+        assertTrue(root.containsAxiom(factory.getOWLDeclarationAxiom(ambiguous)));
+        assertTrue(owner.getDeclarationAxioms(ambiguous).isEmpty());
+        assertTrue(sibling.getDeclarationAxioms(ambiguous).isEmpty());
+    }
+
+    @Test
+    public void shouldNotAcceptAReadOnlyCurrentOntologyDefault() throws Exception {
+        OWLOntology sibling = ontologies.createOntology(IRI.create("http://example.org/sibling"));
+        ontologies.applyChange(new AddImport(root, factory.getOWLImportsDeclaration(
+                sibling.getOntologyID().getOntologyIRI().get())));
+        OWLClass ambiguous = factory.getOWLClass(IRI.create("urn:ambiguous"));
+        ontologies.addAxiom(owner, factory.getOWLSubClassOfAxiom(ambiguous, factory.getOWLThing()));
+        ontologies.addAxiom(sibling, factory.getOWLSubClassOfAxiom(ambiguous, factory.getOWLThing()));
+        when(model.isMutable(root)).thenReturn(false);
         click("Refresh");
         click("Accept and resolve all…");
         assertTrue(batches.isEmpty());
         assertNull(prompts.preview);
-        assertEquals(0, prompts.choices);
-        assertEquals(0, prompts.misplacedChoices);
         assertEquals(1, prompts.errors.size());
-        assertTrue(prompts.errors.get(0).contains("No unique suggested ontology"));
-        assertTrue(prompts.errors.get(0).contains("Resolve all…"));
+        assertTrue(prompts.errors.get(0).contains("not editable"));
+        assertTrue(root.getDeclarationAxioms(ambiguous).isEmpty());
     }
 
     @Test
