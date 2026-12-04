@@ -16,7 +16,7 @@
             <version>${project.version}</version>
         </dependency>
         <dependency><groupId>junit</groupId><artifactId>junit</artifactId><scope>test</scope></dependency>
-        <dependency><groupId>edu.stanford.protege</groupId><artifactId>protege-ai-core</artifactId><version>${project.version}</version><scope>test</scope></dependency>
+        <dependency><groupId>edu.stanford.protege</groupId><artifactId>protege-ai-core</artifactId><version>${project.version}</version></dependency>
     </dependencies>
     <build>
         <testResources>

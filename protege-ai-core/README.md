@@ -16,7 +16,9 @@ modules for plugin lifecycle and window access; editor modules do not depend on 
 
 ## Add a tool
 
-Start with the [example plugin](../protege-ai-example/README.md).
+To create your own tool plugin, use the [example plugin](../protege-ai-example/README.md)
+as a reference and follow the steps below. You can copy and adapt its code;
+running the example first is optional.
 
 1. **Define the input and result.** Use Java records or classes with
    [supported field types](docs/tool-contract.md#supported-types).
@@ -55,6 +57,10 @@ Core returns `TOOL_ERROR` with that code and message. Unexpected exceptions retu
 `EXECUTION_ERROR` with a reference to the full error in the application log.
 See [failure handling](docs/tool-contract.md#validation-and-failures).
 
+For ontology queries, follow [Writing an ontology tool](docs/ontology-tools.md):
+choose the ontology and import scope, explain whether results are asserted or
+inferred, limit large results, and account for the current execution safeguards.
+
 ## Call a tool
 
 Obtain the services on the Swing thread, normally in a hook's `initialise()`, and
@@ -91,6 +97,27 @@ for the distinction between invalid input, expected failures, and unexpected err
 For discovery, use `registry.listTools()` or `registry.findTool(name)`. Get the
 generated input and output JSON Schemas from `jsonTools.findSchemas(name)`.
 Agents can depend on `protege-ai-api`; desktop code uses core to obtain the services.
+
+To obtain all definitions as one JSON document, call `jsonTools.exportDefinitions()`.
+It returns an array with `name`, `description`, and `inputSchema` for each registered
+tool. The schema is a nested JSON object, not an escaped string. For example:
+
+```json
+[
+  {
+    "name": "echo",
+    "description": "Return the supplied text",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "string"
+    }
+  }
+]
+```
+
+The export takes a snapshot in registration order and does not run tools. Empty or
+closed registries return `[]`. Adapters translate this catalog to their model's
+format; it contains no AI-framework-specific fields.
 
 Already have Java arguments? Call `registry.execute(name, arguments)`. It returns
 `ToolExecutionResult.Success` with the Java result, or the same `ToolFailure` type.
