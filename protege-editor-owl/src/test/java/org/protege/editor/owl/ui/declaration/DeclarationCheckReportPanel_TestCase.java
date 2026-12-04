@@ -1,8 +1,6 @@
 package org.protege.editor.owl.ui.declaration;
 
 import org.junit.Test;
-import org.protege.editor.core.ui.list.MList;
-import org.protege.editor.core.ui.list.MListSectionHeader;
 import org.protege.editor.owl.model.declaration.*;
 import org.protege.editor.owl.model.declaration.detection.MissingDeclarationChecker;
 import org.protege.editor.owl.model.declaration.reporting.DeclarationReportOutline;
@@ -10,43 +8,95 @@ import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.*;
 
 import javax.swing.*;
+import javax.swing.text.StyleConstants;
 import java.awt.*;
+import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 
 import static org.junit.Assert.*;
 import static org.protege.editor.owl.model.declaration.DeclarationReportFixtures.report;
 
-/** Tests the two-line suggestions from immutable findings, without consulting live ontologies. */
+/** Exercises the actual Swing table, view/model mapping, lead details and refresh behavior. */
 public class DeclarationCheckReportPanel_TestCase {
 
     @Test
-    public void shouldGroupFindingsAndKeepEmptySectionPlaceholders() {
-        DeclarationReportOutline outline = DeclarationReportOutline.of(report(2, 1, 3));
-        List<Object> rows = DeclarationCheckReportPanel.rows(outline);
-        assertEquals(8, rows.size());
-        assertEquals("Entities that have missing declarations: 3", ((MListSectionHeader) rows.get(0)).getName());
-        assertEquals("Entity declarations that are misplaced: 3", ((MListSectionHeader) rows.get(4)).getName());
-        rows = DeclarationCheckReportPanel.rows(DeclarationReportOutline.of(report(0, 0, 0)));
-        assertEquals(4, rows.size());
-        assertEquals(DeclarationCheckReportPanel.NO_MISSING_DECLARATIONS,
-                ((DeclarationCheckReportPanel.MessageRow) rows.get(1)).getText());
-        assertEquals(DeclarationCheckReportPanel.NO_MISPLACED_DECLARATIONS,
-                ((DeclarationCheckReportPanel.MessageRow) rows.get(3)).getText());
+    public void shouldPresentFlatFindingsWithoutCountersAndRetainEmptyMessages() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            DeclarationCheckReportPanel panel = panel(DeclarationReportOutline.of(report(2, 1, 3)));
+            JTable table = findAll(panel, JTable.class).get(0);
+            assertEquals(6, table.getRowCount());
+            assertEquals(4, table.getColumnCount());
+            assertEquals("Issue", table.getColumnName(0));
+            assertEquals("Entity", table.getColumnName(1));
+            assertEquals("Action", table.getColumnName(2));
+            assertEquals("Suggested destination", table.getColumnName(3));
+            assertFalse(labels(panel).contains("Entities that have missing declarations: 3"));
+            assertFalse(labels(panel).contains("Entity declarations that are misplaced: 3"));
+            assertFalse(table.isCellEditable(0, 0));
+            panel.setReport(DeclarationCheckReportPanel.rows(DeclarationReportOutline.of(report(0, 0, 0))));
+            assertEquals(0, table.getRowCount());
+            assertTrue(labels(panel).contains("No missing entity declarations. No misplaced entity declarations."));
+            assertEquals(0, table.getSelectedRowCount());
+        });
     }
 
     @Test
-    public void shouldPresentRecordedPlacementWithoutInferringItFromReferringOntologies() {
-        OWLOntologyID referring = new OWLOntologyID(IRI.create("http://example.org/referring"));
-        OWLOntologyID target = new OWLOntologyID(IRI.create("http://example.org/target"));
+    public void shouldSortThroughActualHeaderClicksAndRetainSelection() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            DeclarationCheckReportPanel panel = panel(DeclarationReportOutline.of(report(1, 1, 1)));
+            JTable table = findAll(panel, JTable.class).get(0);
+            table.setSize(800, 350);
+            table.getTableHeader().setSize(800, 24);
+            table.setRowSelectionInterval(0, 0);
+            int selectedModelRow = table.convertRowIndexToModel(0);
+            for (int column : new int[]{0, 3}) {
+                Rectangle header = table.getTableHeader().getHeaderRect(column);
+                for (SortOrder order : new SortOrder[]{SortOrder.ASCENDING, SortOrder.DESCENDING}) {
+                    table.getTableHeader().dispatchEvent(new MouseEvent(table.getTableHeader(),
+                            MouseEvent.MOUSE_CLICKED, 0, 0, header.x + 5, 10, 1, false, MouseEvent.BUTTON1));
+                    RowSorter.SortKey key = table.getRowSorter().getSortKeys().get(0);
+                    assertEquals(column, key.getColumn());
+                    assertEquals(order, key.getSortOrder());
+                    assertEquals(1, table.getSelectedRowCount());
+                    assertEquals(selectedModelRow, table.convertRowIndexToModel(table.getSelectedRow()));
+                }
+            }
+        });
+    }
+
+    @Test
+    public void shouldKeepDisabledDetectionDistinctFromACleanExecutedCheck() throws Exception {
+        DeclarationReportOutline outline = DeclarationReportOutline.of(DeclarationReport.get(
+                MissingDeclarationReport.skipped(DeclarationCheckStatus.SKIPPED),
+                MisplacedDeclarationReport.get(Collections.emptyList())));
+        SwingUtilities.invokeAndWait(() -> {
+            DeclarationCheckReportPanel panel = panel(outline);
+            assertEquals(0, findAll(panel, JTable.class).get(0).getRowCount());
+            assertTrue(labels(panel).contains("Missing declaration detection disabled. No misplaced entity declarations."));
+            assertFalse(labels(panel).contains("No missing entity declarations. No misplaced entity declarations."));
+        });
+    }
+
+    @Test
+    public void shouldPresentRecordedPlacementAndAbsentSuggestionWithoutInferringAnOwner() {
+        OWLOntologyID referring = id("http://example.org/referring");
+        OWLOntologyID target = id("http://example.org/target");
         OWLClass entity = OWLManager.getOWLDataFactory().getOWLClass(IRI.create("urn:entity"));
         MissingDeclarationFinding finding = MissingDeclarationFinding.create(entity,
                 Collections.singletonList(referring), Optional.of(target));
-        assertEquals(Collections.singletonList("Suggested fix: Add the declaration axiom to http://example.org/target"),
-                findingRow(missingOutline(Collections.singletonList(finding)), 1).getDetail());
+        DeclarationCheckTableModel.Row row = rows(Collections.singletonList(finding)).rows.get(0);
+        assertSame(finding, row.finding);
+        assertEquals("Suggested fix: Add the declaration axiom to http://example.org/target", row.detail);
+        finding = MissingDeclarationFinding.create(entity, Collections.emptyList(), Optional.empty());
+        row = rows(Collections.singletonList(finding)).rows.get(0);
+        assertEquals("No unique suggested destination", row.destinationText);
+        assertEquals("Suggested fix: (No unique location found; choose one when resolving)", row.detail);
+        assertEquals("Add", row.action);
     }
 
     @Test
@@ -58,20 +108,206 @@ public class DeclarationCheckReportPanel_TestCase {
         manager.applyChange(new AddImport(root, df.getOWLImportsDeclaration(module.getOntologyID().getOntologyIRI().get())));
         OWLAnnotationProperty note = df.getOWLAnnotationProperty(IRI.create("http://example.org/headerNote"));
         manager.applyChange(new AddOntologyAnnotation(module, df.getOWLAnnotation(note, df.getOWLLiteral("module"))));
-        DeclarationReportOutline outline = missingOutline(new MissingDeclarationChecker().check(root).getFindings());
-        assertEquals(Collections.singletonList("Suggested fix: Add the declaration axiom to http://example.org/module"), findingRow(outline, 1).getDetail());
+        assertEquals("Suggested fix: Add the declaration axiom to http://example.org/module",
+                rows(new MissingDeclarationChecker().check(root).getFindings()).rows.get(0).detail);
     }
 
     @Test
-    public void shouldExplainAnAbsentRecordedPlacement() {
-        OWLClass entity = OWLManager.getOWLDataFactory().getOWLClass(IRI.create("urn:ambiguous"));
-        MissingDeclarationFinding finding = MissingDeclarationFinding.create(entity, Collections.emptyList(), Optional.empty());
-        assertEquals(Collections.singletonList("Suggested fix: (No unique location found; choose one when resolving)"),
-                findingRow(missingOutline(Collections.singletonList(finding)), 1).getDetail());
+    public void shouldRetainTypedMultiSelectionAndItsSummaryAcrossEveryHeaderDirection() throws Exception {
+        OWLDataFactory factory = OWLManager.getOWLDataFactory();
+        IRI iri = IRI.create("urn:punned");
+        List<MissingDeclarationFinding> findings = Arrays.asList(
+                missing(factory.getOWLClass(IRI.create("urn:z")), Optional.empty()),
+                missing(factory.getOWLClass(iri), Optional.of(id("urn:b"))),
+                missing(factory.getOWLNamedIndividual(iri), Optional.of(id("urn:a"))));
+        SwingUtilities.invokeAndWait(() -> {
+            DeclarationCheckReportPanel panel = new DeclarationCheckReportPanel(new DefaultListCellRenderer(), rows(findings));
+            JTable table = findAll(panel, JTable.class).get(0);
+            int classRow = table.convertRowIndexToView(1);
+            int individualRow = table.convertRowIndexToView(2);
+            table.setRowSelectionInterval(classRow, classRow);
+            table.addRowSelectionInterval(individualRow, individualRow);
+            for (int column : new int[]{0, 3, 1, 2, 3}) {
+                for (int direction = 0; direction < 2; direction++) {
+                    table.getRowSorter().toggleSortOrder(column);
+                    List<OWLEntity> selected = new ArrayList<>();
+                    for (int viewRow : table.getSelectedRows()) {
+                        selected.add(((DeclarationCheckTableModel) table.getModel()).row(table.convertRowIndexToModel(viewRow)).entity);
+                    }
+                    assertEquals(2, selected.size());
+                    assertTrue(selected.contains(factory.getOWLClass(iri)));
+                    assertTrue(selected.contains(factory.getOWLNamedIndividual(iri)));
+                    int lead = table.getSelectionModel().getLeadSelectionIndex();
+                    assertEquals(2, table.convertRowIndexToModel(lead));
+                    String detail = findAll(panel, JTextPane.class).get(0).getText();
+                    assertEquals("2 issues selected", detail);
+                }
+            }
+            table.selectAll();
+            assertEquals("3 issues selected", findAll(panel, JTextPane.class).get(0).getText());
+        });
+    }
+
+    @Test
+    public void shouldShowConciseDetailsForSingleRowsAndOnlyTheCountForMultipleRows() throws Exception {
+        OWLDataFactory factory = OWLManager.getOWLDataFactory();
+        MissingDeclarationFinding missing = missing(factory.getOWLClass(IRI.create("urn:cheese")),
+                Optional.of(id("http://example.org/cheeses.owl")));
+        MisplacedDeclarationFinding misplaced = MisplacedDeclarationFinding.create(
+                factory.getOWLClass(IRI.create("urn:spice")), id("http://example.org/spices.owl"),
+                Collections.singletonList(id("urn:source")), "test-rule");
+        DeclarationReportOutline outline = DeclarationReportOutline.of(DeclarationReport.get(
+                MissingDeclarationReport.get(Collections.singletonList(missing)),
+                MisplacedDeclarationReport.get(Collections.singletonList(misplaced))));
+        SwingUtilities.invokeAndWait(() -> {
+            Function<OWLEntity, String> names = entity -> entity.equals(missing.getEntity())
+                    ? "Mozzarella topping" : "Chilli flakes topping";
+            DeclarationCheckReportPanel panel = new DeclarationCheckReportPanel(
+                    (list, entity, index, selected, focused) -> new JLabel(names.apply(entity)), names,
+                    DeclarationCheckReportPanel.rows(outline));
+            JTable table = findAll(panel, JTable.class).get(0);
+            JTextPane details = findAll(panel, JTextPane.class).get(0);
+            int missingView = table.convertRowIndexToView(0);
+            int misplacedView = table.convertRowIndexToView(1);
+            table.setRowSelectionInterval(missingView, missingView);
+            assertEquals("Missing class declaration\nAdd a declaration for Mozzarella topping to cheeses.owl.", details.getText());
+            assertBoldText(details, "Missing class declaration", true);
+            assertBoldText(details, "Add a declaration for ", false);
+            assertBoldText(details, "Mozzarella topping", true);
+            assertBoldText(details, " to ", false);
+            assertBoldText(details, "cheeses.owl", true);
+            assertBoldText(details, ".", false, details.getText().length() - 1);
+            table.setRowSelectionInterval(misplacedView, misplacedView);
+            assertEquals("Misplaced class declaration\nMove the declaration for Chilli flakes topping to spices.owl.", details.getText());
+            assertBoldText(details, "Misplaced class declaration", true);
+            assertBoldText(details, "Move the declaration for ", false);
+            assertBoldText(details, "Chilli flakes topping", true);
+            assertBoldText(details, "spices.owl", true);
+            table.addRowSelectionInterval(missingView, missingView);
+            assertEquals("2 issues selected", details.getText());
+            assertBoldText(details, "2 issues selected", true);
+            table.removeRowSelectionInterval(missingView, missingView);
+            assertEquals("Misplaced class declaration\nMove the declaration for Chilli flakes topping to spices.owl.", details.getText());
+            table.getRowSorter().toggleSortOrder(3);
+            table.getRowSorter().toggleSortOrder(3);
+            assertEquals("Misplaced class declaration\nMove the declaration for Chilli flakes topping to spices.owl.", details.getText());
+            table.clearSelection();
+            assertEquals("Select a finding to see its suggested fix.", details.getText());
+            assertBoldText(details, details.getText(), false);
+        });
+    }
+
+    @Test
+    public void shouldStyleLiteralNamesWithoutInterpretingMarkupOrMatchingRepeatedWords() throws Exception {
+        String name = "class <b>& cheeses.owl";
+        MissingDeclarationFinding finding = missing(OWLManager.getOWLDataFactory().getOWLClass(
+                IRI.create("urn:cheese")), Optional.of(id("http://example.org/cheeses.owl")));
+        SwingUtilities.invokeAndWait(() -> {
+            DeclarationCheckReportPanel panel = new DeclarationCheckReportPanel(new DefaultListCellRenderer(),
+                    entity -> name, rows(Collections.singletonList(finding)));
+            JTable table = findAll(panel, JTable.class).get(0);
+            table.setRowSelectionInterval(0, 0);
+            JTextPane details = findAll(panel, JTextPane.class).get(0);
+            String prefix = "Missing class declaration\nAdd a declaration for ";
+            assertEquals(prefix + name + " to cheeses.owl.", details.getText());
+            assertFalse(details.isEditable());
+            assertBoldText(details, name, true, prefix.length());
+            assertBoldText(details, " to ", false, prefix.length() + name.length());
+            assertBoldText(details, "cheeses.owl", true, prefix.length() + name.length() + 4);
+            assertBoldText(details, ".", false, details.getText().length() - 1);
+        });
+    }
+
+    @Test
+    public void shouldShowEntityTypeAndAnExplicitDestinationChoiceWhenNoSuggestionExists() throws Exception {
+        MissingDeclarationFinding finding = missing(OWLManager.getOWLDataFactory().getOWLAnnotationProperty(
+                IRI.create("urn:note")), Optional.empty());
+        SwingUtilities.invokeAndWait(() -> {
+            DeclarationCheckReportPanel panel = new DeclarationCheckReportPanel(new DefaultListCellRenderer(),
+                    rows(Collections.singletonList(finding)));
+            JTable table = findAll(panel, JTable.class).get(0);
+            table.setRowSelectionInterval(0, 0);
+            assertEquals("Missing annotation property declaration\nAdd a declaration for "
+                    + finding.getEntity().getIRI().getShortForm() + "; choose a destination when resolving.",
+                    findAll(panel, JTextPane.class).get(0).getText());
+        });
+    }
+
+    @Test
+    public void shouldPreserveSortButClearSelectionAndLeadDetailsOnNewReport() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            DeclarationCheckReportPanel panel = panel(DeclarationReportOutline.of(report(1, 1, 1)));
+            JTable table = findAll(panel, JTable.class).get(0);
+            table.getRowSorter().toggleSortOrder(3);
+            table.getRowSorter().toggleSortOrder(3);
+            List<? extends RowSorter.SortKey> keys = table.getRowSorter().getSortKeys();
+            table.setRowSelectionInterval(0, 1);
+            panel.setReport(DeclarationCheckReportPanel.rows(DeclarationReportOutline.of(report(0, 1, 1))));
+            assertEquals(keys, table.getRowSorter().getSortKeys());
+            assertEquals(0, table.getSelectedRowCount());
+            assertEquals(-1, table.getSelectionModel().getLeadSelectionIndex());
+            assertTrue(findAll(panel, JTextPane.class).get(0).getText().startsWith("Select a finding"));
+            table.setRowSelectionInterval(table.getRowCount() - 1, table.getRowCount() - 1);
+            panel.setReport(DeclarationCheckReportPanel.rows(DeclarationReportOutline.of(report(0, 0, 0))));
+            assertEquals(0, table.getRowCount());
+            assertEquals(0, table.getSelectedRowCount());
+            assertEquals(keys, table.getRowSorter().getSortKeys());
+            assertEquals("Select a finding to see its suggested fix.", findAll(panel, JTextPane.class).get(0).getText());
+        });
+    }
+
+    @Test
+    public void shouldKeepConciseDetailsWithFullLongIrisAndRuleHintsAvailableInTooltips() throws Exception {
+        String longIri = "http://example.org/" + String.join("", Collections.nCopies(100, "long-module-name"));
+        MisplacedDeclarationFinding finding = MisplacedDeclarationFinding.create(
+                OWLManager.getOWLDataFactory().getOWLClass(IRI.create("urn:entity")), id(longIri),
+                Collections.singletonList(id("urn:source")), "test-rule");
+        DeclarationReportOutline outline = DeclarationReportOutline.of(DeclarationReport.get(
+                MissingDeclarationReport.get(Collections.emptyList()),
+                MisplacedDeclarationReport.get(Collections.singletonList(finding))));
+        SwingUtilities.invokeAndWait(() -> {
+            DeclarationCheckReportPanel panel = panel(outline);
+            JTable table = findAll(panel, JTable.class).get(0);
+            table.setRowSelectionInterval(0, 0);
+            String text = findAll(panel, JTextPane.class).get(0).getText();
+            assertEquals("Misplaced class declaration\nMove the declaration for "
+                    + finding.getEntity().getIRI().getShortForm() + " to "
+                    + longIri.substring(longIri.lastIndexOf('/') + 1) + ".", text);
+            Rectangle cell = table.getCellRect(0, 3, false);
+            String tooltip = table.getToolTipText(new MouseEvent(table, MouseEvent.MOUSE_MOVED, 0, 0,
+                    cell.x + 1, cell.y + 1, 0, false));
+            assertTrue(tooltip.contains(longIri));
+            assertTrue(tooltip.contains("(based on: test-rule)"));
+            Rectangle entityCell = table.getCellRect(0, 1, false);
+            assertEquals("urn:entity", table.getToolTipText(new MouseEvent(table, MouseEvent.MOUSE_MOVED, 0, 0,
+                    entityCell.x + 1, entityCell.y + 1, 0, false)));
+        });
+    }
+
+    @Test
+    public void shouldReuseTheEntityRendererAndRestoreSelectionColors() throws Exception {
+        Icon icon = UIManager.getIcon("OptionPane.informationIcon");
+        SwingUtilities.invokeAndWait(() -> {
+            DeclarationCheckReportPanel panel = new DeclarationCheckReportPanel(
+                    (list, entity, index, selected, focused) -> new JLabel("rendered label", icon, SwingConstants.LEADING),
+                    DeclarationCheckReportPanel.rows(DeclarationReportOutline.of(report(1, 0, 1))));
+            JTable table = findAll(panel, JTable.class).get(0);
+            table.setSelectionBackground(Color.BLUE);
+            table.setSelectionForeground(Color.WHITE);
+            for (boolean selected : new boolean[]{true, false, true}) {
+                Component component = table.getCellRenderer(0, 1).getTableCellRendererComponent(
+                        table, table.getValueAt(0, 1), selected, false, 0, 1);
+                assertEquals("rendered label", ((JLabel) component).getText());
+                assertSame(icon, ((JLabel) component).getIcon());
+                assertEquals(selected ? Color.BLUE : table.getBackground(), component.getBackground());
+                assertEquals(selected ? Color.WHITE : table.getForeground(), component.getForeground());
+            }
+        });
     }
 
     @Test(timeout = 30_000)
     public void shouldPresentTenThousandRecordedPlacementsInALargeClosure() throws Exception {
+        // Retain the existing scale fixture; no additional large ontology dataset is introduced.
         OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
         OWLDataFactory df = manager.getOWLDataFactory();
         OWLOntology root = manager.createOntology(IRI.create("http://example.org/scale/root"));
@@ -86,173 +322,57 @@ public class DeclarationCheckReportPanel_TestCase {
             manager.addAxiom(members.get(i % members.size()), i % 10 == 0
                     ? df.getOWLSubClassOfAxiom(term, df.getOWLThing()) : df.getOWLDeclarationAxiom(term));
         }
-        List<MissingDeclarationFinding> findings = new MissingDeclarationChecker().check(root).getFindings();
-        List<Object> rows = DeclarationCheckReportPanel.rows(missingOutline(findings));
-        assertEquals(10_000, findings.size());
-        assertEquals(findings.size() + 3, rows.size());
-        for (int index = 1; index <= findings.size(); index++) {
-            DeclarationCheckReportPanel.FindingRow row = (DeclarationCheckReportPanel.FindingRow) rows.get(index);
-            String iri = row.getEntity().getIRI().toString();
+        DeclarationCheckTableModel.ReportData data = rows(new MissingDeclarationChecker().check(root).getFindings());
+        assertEquals(10_000, data.rows.size());
+        for (DeclarationCheckTableModel.Row row : data.rows) {
+            String iri = row.entityIri;
             int term = Integer.parseInt(iri.substring(iri.lastIndexOf("#C") + 2));
-            assertEquals(Collections.singletonList("Suggested fix: Add the declaration axiom to http://example.org/scale/o" + term % members.size()),
-                    row.getDetail());
+            assertEquals("http://example.org/scale/o" + term % members.size(), row.destinationText);
+        }
+        SwingUtilities.invokeAndWait(() -> {
+            DeclarationCheckReportPanel panel = new DeclarationCheckReportPanel(new DefaultListCellRenderer(), data);
+            JTable table = findAll(panel, JTable.class).get(0);
+            table.getRowSorter().toggleSortOrder(3);
+            table.getRowSorter().toggleSortOrder(3);
+            assertEquals(10_000, table.getRowCount());
+            assertEquals(0, table.getSelectedRowCount());
+        });
+    }
+
+    private static void assertBoldText(JTextPane pane, String text, boolean bold) {
+        assertBoldText(pane, text, bold, pane.getText().indexOf(text));
+    }
+
+    private static void assertBoldText(JTextPane pane, String text, boolean bold, int start) {
+        assertTrue("Missing detail text: " + text, start >= 0);
+        assertEquals(text, pane.getText().substring(start, start + text.length()));
+        for (int index = start; index < start + text.length(); index++) {
+            assertEquals("Bold style at character " + index, bold,
+                    StyleConstants.isBold(pane.getStyledDocument().getCharacterElement(index).getAttributes()));
         }
     }
 
-    @Test
-    public void shouldRenderTwoSpacedLinesWithCompactRuleNames() throws Exception {
-        DeclarationReportOutline outline = DeclarationReportOutline.of(report(1, 1, 1));
-        SwingUtilities.invokeAndWait(() -> {
-            DeclarationCheckReportPanel panel = new DeclarationCheckReportPanel(new DefaultListCellRenderer(),
-                    DeclarationCheckReportPanel.rows(outline));
-            MList list = findAll(panel, MList.class).get(0);
-            for (int index : Arrays.asList(1, 2, 4)) {
-                Component rendered = list.getCellRenderer().getListCellRendererComponent(
-                        list, list.getModel().getElementAt(index), index, false, false);
-                List<JLabel> labels = findAll(rendered, JLabel.class);
-                assertEquals(2, labels.size());
-                assertEquals(index == 4
-                        ? "Suggested fix: Move the declaration axiom to http://purl.obolibrary.org/obo/go.owl (based on: OBO ID)"
-                        : "Suggested fix: Add the declaration axiom to http://example.org/pizza", labels.get(1).getText());
-                JComponent content = (JComponent) ((Container) rendered).getComponent(0);
-                assertEquals(2, content.getInsets().top);
-                assertEquals(2, content.getInsets().bottom);
-                assertTrue(((JComponent) rendered).getInsets().left <= 1);
-            }
-        });
+    private static OWLOntologyID id(String iri) {
+        return new OWLOntologyID(IRI.create(iri));
     }
 
-    @Test
-    public void shouldKeepLongSuggestedTargetsAndUnknownRuleNamesOnOneScrollableLine() throws Exception {
-        String longIri = "http://example.org/" + String.join("", Collections.nCopies(100, "long-module-name"));
-        MisplacedDeclarationFinding finding = MisplacedDeclarationFinding.create(
-                OWLManager.getOWLDataFactory().getOWLClass(IRI.create("http://example.org/QuickBaking")),
-                new OWLOntologyID(IRI.create(longIri)),
-                Collections.singletonList(new OWLOntologyID(IRI.create("http://example.org/menu"))), "test-rule");
-        DeclarationReportOutline outline = DeclarationReportOutline.of(DeclarationReport.get(
-                MissingDeclarationReport.get(Collections.emptyList()),
-                MisplacedDeclarationReport.get(Collections.singletonList(finding))));
-        String expected = "Suggested fix: Move the declaration axiom to " + longIri + " (based on: test-rule)";
-        assertEquals(Collections.singletonList(expected), findingRow(outline, 3).getDetail());
-        SwingUtilities.invokeAndWait(() -> {
-            DeclarationCheckReportPanel panel = new DeclarationCheckReportPanel(new DefaultListCellRenderer(),
-                    DeclarationCheckReportPanel.rows(outline));
-            MList list = findAll(panel, MList.class).get(0);
-            for (int width : Arrays.asList(800, 1000, 700, 800)) {
-                panel.setSize(width, 500);
-                for (int pass = 0; pass < 3; pass++) {
-                    layOut(panel);
-                }
-                JScrollPane scroll = findAll(panel, JScrollPane.class).get(0);
-                assertTrue(scroll.getHorizontalScrollBar().isVisible());
-                assertTrue(list.getPreferredSize().width > scroll.getViewport().getExtentSize().width);
-                Component rendered = list.getCellRenderer().getListCellRendererComponent(
-                        list, list.getModel().getElementAt(3), 3, false, false);
-                List<JLabel> labels = findAll(rendered, JLabel.class);
-                assertEquals(2, labels.size());
-                assertEquals(expected, labels.get(1).getText());
-                assertFalse(labels.get(1).getText().startsWith("<html>"));
-                Rectangle bounds = list.getCellBounds(3, 3);
-                rendered.setSize(bounds.getSize());
-                layOut(rendered);
-                for (JLabel label : labels) {
-                    Rectangle labelBounds = SwingUtilities.convertRectangle(label.getParent(), label.getBounds(), rendered);
-                    assertTrue(labelBounds.height >= label.getPreferredSize().height);
-                    assertTrue(labelBounds.y + labelBounds.height <= bounds.height);
-                }
-            }
-        });
+    private static MissingDeclarationFinding missing(OWLEntity entity, Optional<OWLOntologyID> destination) {
+        return MissingDeclarationFinding.create(entity, Collections.emptyList(), destination);
     }
 
-    @Test
-    public void shouldFillViewportWithoutHorizontalScrollingWhenDetailsFit() throws Exception {
-        SwingUtilities.invokeAndWait(() -> {
-            DeclarationCheckReportPanel panel = new DeclarationCheckReportPanel(new DefaultListCellRenderer(),
-                    DeclarationCheckReportPanel.rows(DeclarationReportOutline.of(report(1, 1, 1))));
-            for (int width : Arrays.asList(800, 1000, 800)) {
-                panel.setSize(width, 500);
-                for (int pass = 0; pass < 3; pass++) {
-                    layOut(panel);
-                }
-                JScrollPane scroll = findAll(panel, JScrollPane.class).get(0);
-                assertFalse(scroll.getHorizontalScrollBar().isVisible());
-                assertEquals(scroll.getViewport().getExtentSize().width, findAll(panel, MList.class).get(0).getWidth());
-            }
-        });
+    private static DeclarationCheckTableModel.ReportData rows(List<MissingDeclarationFinding> findings) {
+        return DeclarationCheckReportPanel.rows(DeclarationReportOutline.of(DeclarationReport.get(
+                MissingDeclarationReport.get(findings), MisplacedDeclarationReport.get(Collections.emptyList()))));
     }
 
-    @Test
-    public void shouldRestoreSelectionColorsWhenTheSharedRendererIsReused() throws Exception {
-        SwingUtilities.invokeAndWait(() -> {
-            DeclarationCheckReportPanel panel = new DeclarationCheckReportPanel(new DefaultListCellRenderer(),
-                    DeclarationCheckReportPanel.rows(DeclarationReportOutline.of(report(1, 1, 1))));
-            MList list = findAll(panel, MList.class).get(0);
-            Color foreground = new Color(240, 245, 250);
-            Color background = new Color(30, 60, 90);
-            list.setSelectionForeground(foreground);
-            list.setSelectionBackground(background);
-            Color secondary = UIManager.getColor("Label.disabledForeground");
-            for (int index : Arrays.asList(1, 2, 4, 1)) {
-                for (boolean selected : Arrays.asList(false, true, false, true)) {
-                    Component rendered = list.getCellRenderer().getListCellRendererComponent(
-                            list, list.getModel().getElementAt(index), index, selected, false);
-                    List<JLabel> labels = findAll(rendered, JLabel.class);
-                    assertEquals(2, labels.size());
-                    assertEquals(selected ? foreground : secondary != null ? secondary : Color.GRAY, labels.get(1).getForeground());
-                    assertEquals(selected ? background : list.getBackground(), rendered.getBackground());
-                    assertTrue(labels.get(1).getText().startsWith(index == 4
-                            ? "Suggested fix: Move the declaration axiom to " : "Suggested fix: Add the declaration axiom to "));
-                }
-            }
-        });
+    private static DeclarationCheckReportPanel panel(DeclarationReportOutline outline) {
+        return new DeclarationCheckReportPanel(new DefaultListCellRenderer(), DeclarationCheckReportPanel.rows(outline));
     }
 
-    @Test
-    public void shouldPaintSelectionToTheLeftEdgeWithoutClippingEitherLine() throws Exception {
-        SwingUtilities.invokeAndWait(() -> {
-            DeclarationCheckReportPanel panel = new DeclarationCheckReportPanel(new DefaultListCellRenderer(),
-                    DeclarationCheckReportPanel.rows(DeclarationReportOutline.of(report(2, 0, 0))));
-            MList list = findAll(panel, MList.class).get(0);
-            Color selected = new Color(0, 70, 220);
-            list.setSelectionBackground(selected);
-            JComponent rendered = (JComponent) list.getCellRenderer().getListCellRendererComponent(
-                    list, list.getModel().getElementAt(1), 1, true, false);
-            rendered.setSize(700, rendered.getPreferredSize().height);
-            layOut(rendered);
-            java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(
-                    rendered.getWidth(), rendered.getHeight(), java.awt.image.BufferedImage.TYPE_INT_RGB);
-            Graphics2D graphics = image.createGraphics();
-            try {
-                rendered.paint(graphics);
-            } finally {
-                graphics.dispose();
-            }
-            assertEquals(selected.getRGB(), image.getRGB(0, rendered.getHeight() / 2));
-            for (JLabel label : findAll(rendered, JLabel.class)) {
-                Rectangle bounds = SwingUtilities.convertRectangle(label.getParent(), label.getBounds(), rendered);
-                assertTrue(bounds.height >= label.getPreferredSize().height);
-                assertTrue(bounds.y >= 0);
-                assertTrue(bounds.y + bounds.height <= rendered.getHeight());
-            }
-        });
-    }
-
-    private static DeclarationReportOutline missingOutline(List<MissingDeclarationFinding> findings) {
-        return DeclarationReportOutline.of(DeclarationReport.get(MissingDeclarationReport.get(findings),
-                MisplacedDeclarationReport.get(Collections.emptyList())));
-    }
-
-    private static DeclarationCheckReportPanel.FindingRow findingRow(DeclarationReportOutline outline, int index) {
-        return (DeclarationCheckReportPanel.FindingRow) DeclarationCheckReportPanel.rows(outline).get(index);
-    }
-
-    private static void layOut(Component component) {
-        component.doLayout();
-        if (component instanceof Container) {
-            for (Component child : ((Container) component).getComponents()) {
-                layOut(child);
-            }
-        }
+    private static List<String> labels(Component root) {
+        List<String> texts = new ArrayList<>();
+        findAll(root, JLabel.class).forEach(label -> texts.add(label.getText()));
+        return texts;
     }
 
     private static <T extends Component> List<T> findAll(Component root, Class<T> type) {

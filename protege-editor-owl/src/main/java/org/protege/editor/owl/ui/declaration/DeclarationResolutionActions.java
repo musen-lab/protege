@@ -47,8 +47,9 @@ final class DeclarationResolutionActions {
     private final OWLModelManager modelManager;
     private final OWLOntologyManager ontologyManager;
     private final OWLOntology root;
-    private final JList<?> list;
-    private final Consumer<List<Object>> display;
+    private final JTable table;
+    private final DeclarationCheckTableModel tableModel;
+    private final Consumer<DeclarationCheckTableModel.ReportData> display;
     private final Interaction interaction;
     private final JButton selected = new JButton("Resolve selected…");
     private final JButton all = new JButton("Resolve all…");
@@ -62,12 +63,13 @@ final class DeclarationResolutionActions {
     private boolean disposed;
     private SwingWorker<?, ?> worker;
 
-    DeclarationResolutionActions(OWLModelManager modelManager, OWLOntology root, JList<?> list,
-                                 Consumer<List<Object>> display, Interaction interaction) {
+    DeclarationResolutionActions(OWLModelManager modelManager, OWLOntology root, JTable table,
+                                 Consumer<DeclarationCheckTableModel.ReportData> display, Interaction interaction) {
         this.modelManager = modelManager;
         this.ontologyManager = modelManager.getOWLOntologyManager();
         this.root = root;
-        this.list = list;
+        this.table = table;
+        this.tableModel = (DeclarationCheckTableModel) table.getModel();
         this.display = display;
         this.interaction = interaction;
         ontologyManager.addOntologyChangeListener(changeListener);
@@ -83,8 +85,8 @@ final class DeclarationResolutionActions {
         toolbar.add(acceptAll);
         toolbar.add(refresh);
         toolbar.add(progress);
-        list.addListSelectionListener(event -> updateEnabled());
-        hasFindings = !selectFindings(true).isEmpty();
+        table.getSelectionModel().addListSelectionListener(event -> updateEnabled());
+        hasFindings = tableModel.getRowCount() > 0;
         updateEnabled();
     }
 
@@ -105,38 +107,26 @@ final class DeclarationResolutionActions {
     }
 
     private List<Object> selectFindings(boolean everyRow) {
-        List<?> values;
-        if (everyRow) {
-            List<Object> rows = new ArrayList<>();
-            for (int i = 0; i < list.getModel().getSize(); i++) {
-                rows.add(list.getModel().getElementAt(i));
-            }
-            values = rows;
-        } else {
-            values = list.getSelectedValuesList();
-        }
         List<Object> findings = new ArrayList<>();
-        for (Object value : values) {
-            if (value instanceof DeclarationCheckReportPanel.FindingRow) {
-                findings.add(((DeclarationCheckReportPanel.FindingRow) value).getFinding());
+        if (everyRow) {
+            for (int modelRow = 0; modelRow < tableModel.getRowCount(); modelRow++) {
+                findings.add(tableModel.row(modelRow).finding);
+            }
+        } else {
+            for (int viewRow : table.getSelectedRows()) {
+                findings.add(tableModel.row(table.convertRowIndexToModel(viewRow)).finding);
             }
         }
         return findings;
     }
 
     private void updateEnabled() {
-        boolean selectedFinding = false;
-        // No full-list scan on selection changes, even when the report has thousands of rows.
-        for (int index : list.getSelectedIndices()) {
-            if (list.getModel().getElementAt(index) instanceof DeclarationCheckReportPanel.FindingRow) {
-                selectedFinding = true;
-                break;
-            }
-        }
-        selected.setEnabled(!disposed && !isBusy() && selectedFinding);
+        selected.setEnabled(!disposed && !isBusy() && !table.getSelectionModel().isSelectionEmpty());
         all.setEnabled(!disposed && !isBusy() && hasFindings);
         acceptAll.setEnabled(!disposed && !isBusy() && hasFindings);
         refresh.setEnabled(!disposed && !isBusy());
+        table.setEnabled(!disposed && !isBusy());
+        table.getTableHeader().setEnabled(!disposed && !isBusy());
     }
 
     private void requireCurrentRoot() {
@@ -306,8 +296,8 @@ final class DeclarationResolutionActions {
                 rows -> {
                     requireRevision(expected);
                     display.accept(rows);
-                    hasFindings = rows.stream().anyMatch(DeclarationCheckReportPanel.FindingRow.class::isInstance);
-                    list.clearSelection();
+                    hasFindings = !rows.rows.isEmpty();
+                    table.clearSelection();
                 }, "Refreshing report…");
     }
 

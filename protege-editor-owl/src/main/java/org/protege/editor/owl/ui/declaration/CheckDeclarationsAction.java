@@ -13,7 +13,6 @@ import org.slf4j.LoggerFactory;
 
 import javax.swing.*;
 import java.awt.event.ActionEvent;
-import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -32,7 +31,7 @@ public class CheckDeclarationsAction extends ProtegeOWLAction {
 
     private static final Logger logger = LoggerFactory.getLogger(CheckDeclarationsAction.class);
 
-    private SwingWorker<List<Object>, Void> checkWorker;
+    private SwingWorker<DeclarationCheckTableModel.ReportData, Void> checkWorker;
     private boolean disposed;
     private final OWLModelManagerListener modelListener = event -> requestEnabledUpdate();
     private final OWLOntologyChangeListener contentListener = changes -> requestEnabledUpdate();
@@ -49,9 +48,9 @@ public class CheckDeclarationsAction extends ProtegeOWLAction {
         OWLOntologyManager manager = getOWLModelManager().getOWLOntologyManager();
         manager.addOntologyChangeListener(listener);
         setEnabled(false);
-        checkWorker = new SwingWorker<List<Object>, Void>() {
+        checkWorker = new SwingWorker<DeclarationCheckTableModel.ReportData, Void>() {
             @Override
-            protected List<Object> doInBackground() {
+            protected DeclarationCheckTableModel.ReportData doInBackground() {
                 DeclarationReport report = DeclarationChecker.forcingAllChecks().check(ontology);
                 return DeclarationCheckReportPanel.rows(DeclarationReportOutline.of(report));
             }
@@ -62,7 +61,7 @@ public class CheckDeclarationsAction extends ProtegeOWLAction {
                     if (disposed || isCancelled()) {
                         return;
                     }
-                    List<Object> rows = get();
+                    DeclarationCheckTableModel.ReportData rows = get();
                     if (!hasCheckableOntology()) {
                         return;
                     }
