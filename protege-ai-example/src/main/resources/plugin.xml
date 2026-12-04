@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.0"?>
+<plugin>
+    <extension id="OntologyCounts" point="org.protege.ai.core.AgentTool">
+        <class value="org.protege.ai.example.OntologyCountsToolFactory"/>
+    </extension>
+    <extension id="ClassReference" point="org.protege.ai.core.AgentTool">
+        <class value="org.protege.ai.example.ClassReferenceToolFactory"/>
+    </extension>
+    <extension id="RunExampleTools" point="org.protege.editor.core.application.EditorKitMenuAction">
+        <name value="Run example tools..."/>
+        <class value="org.protege.ai.example.RunExampleToolsAction"/>
+        <toolTip value="Run the two example tools and show their Java and JSON results"/>
+        <path value="org.protege.editor.owl.menu.tools/SlotT-B"/>
+        <editorKitId value="OWLEditorKit"/>
+    </extension>
+</plugin>
