@@ -52,8 +52,9 @@ final class DeclarationResolutionActions {
     private final Consumer<DeclarationCheckTableModel.ReportData> display;
     private final Interaction interaction;
     private final JButton selected = new JButton("Resolve selected…");
+    private final JButton acceptSelected = new JButton("Accept and resolve selected");
     private final JButton all = new JButton("Resolve all…");
-    private final JButton acceptAll = new JButton("Accept and resolve all…");
+    private final JButton acceptAll = new JButton("Accept and resolve all");
     private final JButton refresh = new JButton("Refresh");
     private final JLabel progress = new JLabel();
     private final JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEADING));
@@ -74,14 +75,17 @@ final class DeclarationResolutionActions {
         this.interaction = interaction;
         ontologyManager.addOntologyChangeListener(changeListener);
         selected.setToolTipText("Resolve the selected findings; use Ctrl/Command or Shift to select multiple rows.");
+        acceptSelected.setToolTipText("Use the selected findings' suggested ontology locations and go straight to the repair preview.");
         all.setToolTipText("Preview repairs for all findings in this report.");
         acceptAll.setToolTipText("Use all suggested ontology locations and go straight to the repair preview.");
         selected.addActionListener(event -> resolve(false, false));
+        acceptSelected.addActionListener(event -> resolve(false, true));
         all.addActionListener(event -> resolve(true, false));
         acceptAll.addActionListener(event -> resolve(true, true));
         refresh.addActionListener(event -> refresh());
         toolbar.add(selected);
         toolbar.add(all);
+        toolbar.add(acceptSelected);
         toolbar.add(acceptAll);
         toolbar.add(refresh);
         toolbar.add(progress);
@@ -122,6 +126,7 @@ final class DeclarationResolutionActions {
 
     private void updateEnabled() {
         selected.setEnabled(!disposed && !isBusy() && !table.getSelectionModel().isSelectionEmpty());
+        acceptSelected.setEnabled(selected.isEnabled());
         all.setEnabled(!disposed && !isBusy() && hasFindings);
         acceptAll.setEnabled(!disposed && !isBusy() && hasFindings);
         refresh.setEnabled(!disposed && !isBusy());
@@ -198,13 +203,13 @@ final class DeclarationResolutionActions {
                                                       Map<OWLOntologyID, OWLOntology> editable) {
         if (suggestion == null || !suggestion.isPresent()) {
             throw new IllegalStateException("No unique suggested ontology for " + entity.getIRI()
-                    + ". Use Resolve all… to choose its destination. No repairs were applied.");
+                    + ". Use Resolve selected… or Resolve all… to choose its destination. No repairs were applied.");
         }
         OWLOntology target = editable.get(suggestion.get());
         if (target == null) {
             throw new IllegalStateException("The suggested ontology for " + entity.getIRI()
                     + " is not editable or is no longer in the import closure. "
-                    + "Use Resolve all… to choose its destination. No repairs were applied.");
+                    + "Use Resolve selected… or Resolve all… to choose its destination. No repairs were applied.");
         }
         return target;
     }
