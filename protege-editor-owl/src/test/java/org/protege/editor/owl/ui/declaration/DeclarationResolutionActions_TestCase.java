@@ -8,6 +8,7 @@ import org.protege.editor.owl.model.declaration.*;
 import org.protege.editor.owl.model.declaration.detection.DeclarationChecker;
 import org.protege.editor.owl.model.declaration.reporting.DeclarationReportOutline;
 import org.protege.editor.owl.model.declaration.resolution.DeclarationResolutionPlanner;
+import org.protege.editor.owl.ui.declaration.DeclarationResolutionActions.DestinationChoice;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.*;
 
@@ -281,6 +282,186 @@ public class DeclarationResolutionActions_TestCase {
         assertNull(prompts.preview);
         assertTrue(root.getDeclarationAxioms(missing).isEmpty());
         assertTrue(owner.getDeclarationAxioms(another).isEmpty());
+    }
+
+    @Test
+    public void shouldSkipAMissingFindingAndContinueWithMisplacedRepairs() throws Exception {
+        prompts.skipped.add(missing);
+        click("Resolve all…");
+        assertEquals(1, prompts.choices);
+        assertEquals(1, prompts.misplacedChoices);
+        assertEquals(1, prompts.preview.getFindingCount());
+        assertEquals(Collections.singletonMap(misplaced, owner), prompts.preview.getDestinations());
+        assertEquals(1, batches.size());
+        assertEquals(2, batches.get(0).size());
+        assertTrue(root.getDeclarationAxioms(missing).isEmpty());
+        assertTrue(owner.getDeclarationAxioms(missing).isEmpty());
+        assertTrue(root.getDeclarationAxioms(misplaced).isEmpty());
+        assertFalse(owner.getDeclarationAxioms(misplaced).isEmpty());
+        assertTrue(DeclarationChecker.forcingAllChecks().check(root).getMissing().getFindings().stream()
+                .anyMatch(finding -> finding.getEntity().equals(missing)));
+        assertEquals(1, refreshes.get());
+        assertTrue(prompts.errors.toString(), prompts.errors.isEmpty());
+    }
+
+    @Test
+    public void shouldKeepEarlierMissingChoicesWhenAMisplacedFindingIsSkipped() throws Exception {
+        prompts.skipped.add(misplaced);
+        click("Resolve all…");
+        assertEquals(Collections.singletonMap(missing, owner), prompts.preview.getDestinations());
+        assertEquals(1, prompts.preview.getFindingCount());
+        assertEquals(1, batches.size());
+        assertEquals(1, batches.get(0).size());
+        assertTrue(owner.containsAxiom(factory.getOWLDeclarationAxiom(missing)));
+        assertFalse(root.getDeclarationAxioms(misplaced).isEmpty());
+        assertTrue(owner.getDeclarationAxioms(misplaced).isEmpty());
+        assertTrue(DeclarationChecker.forcingAllChecks().check(root).getMisplaced().getFindings().stream()
+                .anyMatch(finding -> finding.getEntity().equals(misplaced)));
+        assertTrue(prompts.errors.toString(), prompts.errors.isEmpty());
+    }
+
+    @Test
+    public void shouldKeepMissingChoicesBeforeAndAfterASkipWithContinuousProgress() throws Exception {
+        OWLClass first = factory.getOWLClass(IRI.create("http://example.org/owner#AFirst"));
+        OWLClass last = factory.getOWLClass(IRI.create("http://example.org/owner#ZLast"));
+        ontologies.addAxiom(root, factory.getOWLSubClassOfAxiom(first, factory.getOWLThing()));
+        ontologies.addAxiom(root, factory.getOWLSubClassOfAxiom(last, factory.getOWLThing()));
+        prompts.skipped.add(missing);
+        prompts.chosenTargets.put(first, root);
+        prompts.chosenTargets.put(last, owner);
+        click("Refresh");
+        prompts.duringConfirmation = () -> assertTrue(batches.isEmpty());
+        click("Resolve all…");
+        assertEquals(3, prompts.choices);
+        assertEquals(1, prompts.misplacedChoices);
+        assertEquals(3, prompts.preview.getFindingCount());
+        assertEquals(3, prompts.preview.getDestinations().size());
+        assertEquals(root, prompts.preview.getDestinations().get(first));
+        assertEquals(owner, prompts.preview.getDestinations().get(last));
+        assertFalse(prompts.preview.getDestinations().containsKey(missing));
+        assertEquals(1, batches.size());
+        assertTrue(root.containsAxiom(factory.getOWLDeclarationAxiom(first)));
+        assertTrue(owner.containsAxiom(factory.getOWLDeclarationAxiom(last)));
+        assertTrue(root.getDeclarationAxioms(missing).isEmpty());
+        assertTrue(owner.getDeclarationAxioms(missing).isEmpty());
+        assertTrue(prompts.errors.toString(), prompts.errors.isEmpty());
+    }
+
+    @Test
+    public void shouldContinueAfterSkippingAMisplacedFindingInTheMiddle() throws Exception {
+        OWLClass first = factory.getOWLClass(IRI.create("http://example.org/owner#AFirst"));
+        OWLClass last = factory.getOWLClass(IRI.create("http://example.org/owner#ZLast"));
+        ontologies.addAxiom(root, factory.getOWLDeclarationAxiom(first));
+        ontologies.addAxiom(root, factory.getOWLDeclarationAxiom(last));
+        prompts.skipped.add(misplaced);
+        click("Refresh");
+        click("Resolve all…");
+        assertEquals(1, prompts.choices);
+        assertEquals(3, prompts.misplacedChoices);
+        assertEquals(3, prompts.preview.getFindingCount());
+        assertFalse(prompts.preview.getDestinations().containsKey(misplaced));
+        assertEquals(1, batches.size());
+        assertTrue(owner.containsAxiom(factory.getOWLDeclarationAxiom(first)));
+        assertTrue(owner.containsAxiom(factory.getOWLDeclarationAxiom(last)));
+        assertTrue(root.getDeclarationAxioms(first).isEmpty());
+        assertTrue(root.getDeclarationAxioms(last).isEmpty());
+        assertFalse(root.getDeclarationAxioms(misplaced).isEmpty());
+        assertTrue(owner.getDeclarationAxioms(misplaced).isEmpty());
+        assertTrue(prompts.errors.toString(), prompts.errors.isEmpty());
+    }
+
+    @Test
+    public void shouldDoNothingAndKeepTheReportWhenEverySelectedFindingIsSkipped() throws Exception {
+        prompts.skipped.add(missing);
+        prompts.skipped.add(misplaced);
+        selectRows(0, 1);
+        click("Resolve selected…");
+        assertEquals(1, prompts.choices);
+        assertEquals(1, prompts.misplacedChoices);
+        assertNull(prompts.preview);
+        assertTrue(batches.isEmpty());
+        assertEquals(0, refreshes.get());
+        assertTrue(prompts.errors.toString(), prompts.errors.isEmpty());
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals(2, table.getRowCount());
+            assertEquals(2, table.getSelectedRowCount());
+            assertTrue(button("Resolve selected…").isEnabled());
+        });
+    }
+
+    @Test
+    public void shouldSkipOnlyTheSelectedTypedEntityAfterSorting() throws Exception {
+        IRI twinIri = IRI.create("http://example.org/owner#Twin");
+        OWLClass clazz = factory.getOWLClass(twinIri);
+        OWLNamedIndividual individual = factory.getOWLNamedIndividual(twinIri);
+        ontologies.addAxiom(root, factory.getOWLClassAssertionAxiom(clazz, individual));
+        prompts.skipped.add(clazz);
+        prompts.chosenTargets.put(individual, root);
+        click("Refresh");
+        SwingUtilities.invokeAndWait(() -> {
+            DeclarationCheckTableModel report = (DeclarationCheckTableModel) table.getModel();
+            for (int row = 0; row < report.getRowCount(); row++) {
+                if (report.row(row).entity.equals(clazz) || report.row(row).entity.equals(individual)) {
+                    int view = table.convertRowIndexToView(row);
+                    table.addRowSelectionInterval(view, view);
+                }
+            }
+            table.getRowSorter().toggleSortOrder(1);
+        });
+        click("Resolve selected…");
+        assertEquals(2, prompts.choices);
+        assertEquals(0, prompts.misplacedChoices);
+        assertEquals(1, prompts.preview.getFindingCount());
+        assertEquals(Collections.singletonMap(individual, root), prompts.preview.getDestinations());
+        assertEquals(1, batches.size());
+        assertEquals(1, batches.get(0).size());
+        assertTrue(root.containsAxiom(factory.getOWLDeclarationAxiom(individual)));
+        assertTrue(root.getDeclarationAxioms(clazz).isEmpty());
+        assertTrue(root.getDeclarationAxioms(missing).isEmpty());
+        assertFalse(root.getDeclarationAxioms(misplaced).isEmpty());
+        assertTrue(prompts.errors.toString(), prompts.errors.isEmpty());
+    }
+
+    @Test
+    public void shouldStillAllowCancellingTheFinalPreviewAfterSkipping() throws Exception {
+        prompts.skipped.add(missing);
+        prompts.approve = false;
+        click("Resolve all…");
+        assertNotNull(prompts.preview);
+        assertEquals(1, prompts.preview.getFindingCount());
+        assertTrue(batches.isEmpty());
+        assertEquals(0, refreshes.get());
+        assertFalse(root.getDeclarationAxioms(misplaced).isEmpty());
+    }
+
+    @Test
+    public void shouldRejectOntologyChangesWhileSkippingWithoutApplyingEarlierChoices() throws Exception {
+        prompts.skipped.add(misplaced);
+        prompts.duringMisplacedChoice = () -> ontologies.addAxiom(root, factory.getOWLDeclarationAxiom(missing));
+        click("Resolve all…");
+        assertTrue(batches.isEmpty());
+        assertNull(prompts.preview);
+        assertEquals(1, prompts.errors.size());
+        assertTrue(owner.getDeclarationAxioms(missing).isEmpty());
+        assertFalse(root.getDeclarationAxioms(misplaced).isEmpty());
+    }
+
+    @Test
+    public void shouldCancelTheBatchOnDialogCloseAfterSkipsAndAcceptedChoices() throws Exception {
+        OWLClass first = factory.getOWLClass(IRI.create("http://example.org/owner#AFirst"));
+        OWLClass last = factory.getOWLClass(IRI.create("http://example.org/owner#ZLast"));
+        ontologies.addAxiom(root, factory.getOWLSubClassOfAxiom(first, factory.getOWLThing()));
+        ontologies.addAxiom(root, factory.getOWLSubClassOfAxiom(last, factory.getOWLThing()));
+        prompts.skipped.add(first);
+        prompts.cancelOnChoice = 3;
+        click("Refresh");
+        click("Resolve all…");
+        assertEquals(3, prompts.choices);
+        assertEquals(0, prompts.misplacedChoices);
+        assertNull(prompts.preview);
+        assertTrue(batches.isEmpty());
+        assertTrue(owner.getDeclarationAxioms(missing).isEmpty());
+        assertTrue(prompts.errors.toString(), prompts.errors.isEmpty());
     }
 
     @Test
@@ -822,6 +1003,7 @@ public class DeclarationResolutionActions_TestCase {
         int misplacedChoices;
         int cancelOnMisplacedChoice;
         final Map<OWLEntity, OWLOntology> chosenTargets = new HashMap<>();
+        final java.util.Set<OWLEntity> skipped = new java.util.HashSet<>();
         final Map<OWLEntity, Optional<OWLOntologyID>> suggestions = new HashMap<>();
         Runnable duringChoice = () -> { };
         Runnable duringMisplacedChoice = () -> { };
@@ -830,7 +1012,7 @@ public class DeclarationResolutionActions_TestCase {
         final List<String> errors = new ArrayList<>();
 
         @Override
-        public OWLOntology chooseMissingTarget(OWLEntity entity, List<OWLOntology> ontologies,
+        public DestinationChoice chooseMissingTarget(OWLEntity entity, List<OWLOntology> ontologies,
                                                Optional<OWLOntologyID> suggested, int index, int total) {
             assertTrue(SwingUtilities.isEventDispatchThread());
             choices++;
@@ -838,11 +1020,11 @@ public class DeclarationResolutionActions_TestCase {
             assertTrue(total >= index);
             suggestions.put(entity, suggested);
             duringChoice.run();
-            return choices == cancelOnChoice ? null : chosenTargets.getOrDefault(entity, target);
+            return choiceFor(entity, choices == cancelOnChoice);
         }
 
         @Override
-        public OWLOntology chooseMisplacedTarget(OWLEntity entity, List<OWLOntology> ontologies,
+        public DestinationChoice chooseMisplacedTarget(OWLEntity entity, List<OWLOntology> ontologies,
                                                  Optional<OWLOntologyID> suggested, int index, int total) {
             assertTrue(SwingUtilities.isEventDispatchThread());
             misplacedChoices++;
@@ -850,7 +1032,18 @@ public class DeclarationResolutionActions_TestCase {
             assertTrue(total >= index);
             suggestions.put(entity, suggested);
             duringMisplacedChoice.run();
-            return misplacedChoices == cancelOnMisplacedChoice ? null : chosenTargets.getOrDefault(entity, target);
+            return choiceFor(entity, misplacedChoices == cancelOnMisplacedChoice);
+        }
+
+        private DestinationChoice choiceFor(OWLEntity entity, boolean cancelled) {
+            if (cancelled) {
+                return DestinationChoice.cancel();
+            }
+            if (skipped.contains(entity)) {
+                return DestinationChoice.skip();
+            }
+            OWLOntology destination = chosenTargets.getOrDefault(entity, target);
+            return destination == null ? DestinationChoice.cancel() : DestinationChoice.use(destination);
         }
 
         @Override

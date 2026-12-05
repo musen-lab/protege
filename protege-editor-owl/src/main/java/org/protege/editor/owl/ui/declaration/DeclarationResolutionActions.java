@@ -35,11 +35,36 @@ final class DeclarationResolutionActions {
 
     private static final Logger logger = LoggerFactory.getLogger(DeclarationResolutionActions.class);
 
+    /** A per-entity skip differs from closing the dialog and cancelling the batch. */
+    static final class DestinationChoice {
+        enum Action { USE, SKIP, CANCEL }
+
+        final Action action;
+        final OWLOntology target;
+
+        private DestinationChoice(Action action, OWLOntology target) {
+            this.action = action;
+            this.target = target;
+        }
+
+        static DestinationChoice use(OWLOntology target) {
+            return new DestinationChoice(Action.USE, java.util.Objects.requireNonNull(target));
+        }
+
+        static DestinationChoice skip() {
+            return new DestinationChoice(Action.SKIP, null);
+        }
+
+        static DestinationChoice cancel() {
+            return new DestinationChoice(Action.CANCEL, null);
+        }
+    }
+
     interface Interaction {
-        OWLOntology chooseMissingTarget(OWLEntity entity, List<OWLOntology> ontologies,
-                                        Optional<OWLOntologyID> suggested, int index, int total);
-        OWLOntology chooseMisplacedTarget(OWLEntity entity, List<OWLOntology> ontologies,
-                                          Optional<OWLOntologyID> suggested, int index, int total);
+        DestinationChoice chooseMissingTarget(OWLEntity entity, List<OWLOntology> ontologies,
+                                               Optional<OWLOntologyID> suggested, int index, int total);
+        DestinationChoice chooseMisplacedTarget(OWLEntity entity, List<OWLOntology> ontologies,
+                                                 Optional<OWLOntologyID> suggested, int index, int total);
         boolean confirm(DeclarationResolutionPlanner.Plan plan);
         void showError(String message);
     }
@@ -225,28 +250,41 @@ final class DeclarationResolutionActions {
         choices.sort(Comparator.comparing(ontology -> OntologyIdFormat.format(ontology.getOntologyID())));
         choices = Collections.unmodifiableList(choices);
         Map<OWLEntity, OWLOntology> targets = new LinkedHashMap<>();
+        List<MissingDeclarationFinding> chosenMissing = new ArrayList<>();
+        List<MisplacedDeclarationFinding> chosenMisplaced = new ArrayList<>();
+        int index = 0;
         for (MissingDeclarationFinding finding : missing) {
             OWLEntity entity = finding.getEntity();
-            OWLOntology target = interaction.chooseMissingTarget(entity, choices, finding.getPlacementOntology(),
-                    targets.size() + 1, missing.size());
-            if (target == null) {
-                return; // Cancellation abandons the whole batch, including earlier choices.
+            DestinationChoice choice = interaction.chooseMissingTarget(entity, choices, finding.getPlacementOntology(),
+                    ++index, missing.size());
+            if (choice.action == DestinationChoice.Action.CANCEL) {
+                return; // Closing a destination dialog still abandons the batch.
             }
             requireRevision(expected);
-            targets.put(entity, target);
+            if (choice.action == DestinationChoice.Action.SKIP) {
+                continue;
+            }
+            targets.put(entity, choice.target);
+            chosenMissing.add(finding);
         }
-        int index = 0;
+        index = 0;
         for (MisplacedDeclarationFinding finding : misplaced) {
             OWLEntity entity = finding.getEntity();
-            OWLOntology target = interaction.chooseMisplacedTarget(entity, choices,
+            DestinationChoice choice = interaction.chooseMisplacedTarget(entity, choices,
                     Optional.of(finding.getOwningOntology()), ++index, misplaced.size());
-            if (target == null) {
-                return; // No changes, including missing declarations, are applied until every choice is made.
+            if (choice.action == DestinationChoice.Action.CANCEL) {
+                return;
             }
             requireRevision(expected);
-            targets.put(entity, target);
+            if (choice.action == DestinationChoice.Action.SKIP) {
+                continue;
+            }
+            targets.put(entity, choice.target);
+            chosenMisplaced.add(finding);
         }
-        preparePlan(missing, misplaced, editable, targets, expected);
+        if (!chosenMissing.isEmpty() || !chosenMisplaced.isEmpty()) {
+            preparePlan(chosenMissing, chosenMisplaced, editable, targets, expected);
+        }
     }
 
     private void preparePlan(List<MissingDeclarationFinding> missing,
