@@ -128,11 +128,15 @@ final class DeclarationResolutionActions {
     }
 
     void dispose() {
+        if (disposed) {
+            return;
+        }
         disposed = true;
         ontologyManager.removeOntologyChangeListener(changeListener);
         if (worker != null) {
             worker.cancel(false);
         }
+        updateEnabled();
     }
 
     private List<Object> selectFindings(boolean everyRow) {

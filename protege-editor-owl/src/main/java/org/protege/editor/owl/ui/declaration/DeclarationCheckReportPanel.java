@@ -2,6 +2,7 @@ package org.protege.editor.owl.ui.declaration;
 
 import org.protege.editor.core.ui.util.ComponentFactory;
 import org.protege.editor.owl.OWLEditorKit;
+import org.protege.editor.owl.model.OWLModelManager;
 import org.protege.editor.owl.model.declaration.reporting.DeclarationReportOutline;
 import org.semanticweb.owlapi.model.OWLEntity;
 import org.semanticweb.owlapi.model.OWLOntology;
@@ -16,6 +17,8 @@ import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.StyleConstants;
 import java.awt.*;
 import java.awt.event.MouseEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.util.function.Function;
 
 import static com.google.common.base.Preconditions.checkNotNull;
@@ -44,10 +47,8 @@ public final class DeclarationCheckReportPanel extends JPanel {
                 entity -> owlEditorKit.getOWLModelManager().getDisabmiguatedRendering(entity, UNESCAPED_RENDERING),
                 report);
         OWLOntology root = owlEditorKit.getOWLModelManager().getActiveOntology();
-        resolutionActions = new DeclarationResolutionActions(
-                owlEditorKit.getOWLModelManager(), root, table, this::setReport,
+        installResolutionActions(owlEditorKit.getOWLModelManager(), root,
                 new DeclarationResolutionDialogs(this, DeclarationDestinationPanel.entityRenderer(owlEditorKit)));
-        add(resolutionActions.getToolbar(), BorderLayout.SOUTH);
     }
 
     DeclarationCheckReportPanel(ListCellRenderer<? super OWLEntity> entityRenderer,
@@ -195,19 +196,58 @@ public final class DeclarationCheckReportPanel extends JPanel {
         showDialog(owlEditorKit, rows(outline));
     }
 
-    /** Shows a precomputed snapshot so checking/formatting do not scan ontologies on the EDT. */
-    static void showDialog(OWLEditorKit owlEditorKit, DeclarationCheckTableModel.ReportData report) {
+    /** Shows a precomputed report without blocking interaction with the ontology editor. */
+    static JDialog showDialog(OWLEditorKit owlEditorKit, DeclarationCheckTableModel.ReportData report) {
         DeclarationCheckReportPanel panel = new DeclarationCheckReportPanel(owlEditorKit, report);
-        JOptionPane pane = new JOptionPane(panel, JOptionPane.PLAIN_MESSAGE, JOptionPane.DEFAULT_OPTION);
-        JDialog dialog = pane.createDialog(owlEditorKit.getWorkspace(), TITLE);
-        dialog.setResizable(true);
+        JDialog dialog = panel.createDialog(owlEditorKit.getWorkspace());
         try {
             dialog.setVisible(true);
-        } finally {
-            if (panel.resolutionActions != null) {
-                panel.resolutionActions.dispose();
-            }
+            return dialog;
+        } catch (RuntimeException ex) {
             dialog.dispose();
+            throw ex;
+        }
+    }
+
+    void installResolutionActions(OWLModelManager manager, OWLOntology root,
+                                  DeclarationResolutionActions.Interaction interaction) {
+        resolutionActions = new DeclarationResolutionActions(manager, root, table, this::setReport, interaction);
+        add(resolutionActions.getToolbar(), BorderLayout.SOUTH);
+    }
+
+    /** Owns the report's lifetime independently of the action that opened it. */
+    JDialog createDialog(Component parent) {
+        Window owner = parent instanceof Window ? (Window) parent : SwingUtilities.getWindowAncestor(parent);
+        JOptionPane pane = new JOptionPane(this, JOptionPane.PLAIN_MESSAGE, JOptionPane.DEFAULT_OPTION);
+        JDialog dialog = new JDialog(owner, TITLE, Dialog.ModalityType.MODELESS) {
+            @Override
+            public void dispose() {
+                disposeResolutionActions();
+                super.dispose();
+            }
+        };
+        dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+        dialog.setContentPane(pane);
+        dialog.setResizable(true);
+        pane.addPropertyChangeListener(JOptionPane.VALUE_PROPERTY, event -> {
+            if (pane.getValue() != JOptionPane.UNINITIALIZED_VALUE) {
+                dialog.dispose();
+            }
+        });
+        dialog.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosed(WindowEvent event) {
+                disposeResolutionActions();
+            }
+        });
+        dialog.pack();
+        dialog.setLocationRelativeTo(parent);
+        return dialog;
+    }
+
+    private void disposeResolutionActions() {
+        if (resolutionActions != null) {
+            resolutionActions.dispose();
         }
     }
 

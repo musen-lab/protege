@@ -164,6 +164,28 @@ public class DeclarationResolutionActions_TestCase {
     }
 
     @Test
+    public void shouldRefuseRepairsIfTheUserSwitchesOntologiesWhileTheReportIsOpen() throws Exception {
+        when(model.getActiveOntology()).thenReturn(owner);
+        click("Resolve all…");
+        assertTrue(batches.isEmpty());
+        assertNull(prompts.preview);
+        assertEquals(0, prompts.choices);
+        assertEquals(1, prompts.errors.size());
+        assertTrue(prompts.errors.get(0).contains("active ontology has changed"));
+    }
+
+    @Test
+    public void shouldRefuseRepairsIfTheReportedOntologyIsClosed() throws Exception {
+        ontologies.removeOntology(root);
+        click("Resolve all…");
+        assertTrue(batches.isEmpty());
+        assertNull(prompts.preview);
+        assertEquals(0, prompts.choices);
+        assertEquals(1, prompts.errors.size());
+        assertTrue(prompts.errors.get(0).contains("was closed"));
+    }
+
+    @Test
     public void shouldRefuseWhenActiveOntologyChangesDuringConfirmation() throws Exception {
         prompts.duringConfirmation = () -> when(model.getActiveOntology()).thenReturn(owner);
         click("Resolve all…");

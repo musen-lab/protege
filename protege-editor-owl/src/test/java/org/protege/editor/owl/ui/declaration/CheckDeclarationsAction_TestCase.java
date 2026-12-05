@@ -13,6 +13,8 @@ import org.semanticweb.owlapi.model.*;
 
 import javax.swing.*;
 import java.awt.event.ActionEvent;
+import java.awt.event.WindowEvent;
+import java.awt.event.WindowListener;
 import java.util.Collections;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -30,6 +32,8 @@ public class CheckDeclarationsAction_TestCase {
     private CheckDeclarationsAction action;
     private OWLModelManagerListener listener;
     private OWLOntologyChangeListener contentListener;
+    private JDialog report;
+    private CountDownLatch reportShown;
 
     @Before
     public void setUp() throws Exception {
@@ -38,10 +42,18 @@ public class CheckDeclarationsAction_TestCase {
         when(model.getActiveOntology()).thenAnswer(call -> active.get());
         when(model.getOntologies()).thenAnswer(call -> ontologies.getOntologies());
         when(model.getOWLOntologyManager()).thenReturn(ontologies);
+        report = mock(JDialog.class);
+        when(report.isDisplayable()).thenReturn(true);
         action = new CheckDeclarationsAction() {
             @Override
             public OWLModelManager getOWLModelManager() {
                 return model;
+            }
+
+            @Override
+            JDialog showReport(DeclarationCheckTableModel.ReportData data) {
+                reportShown.countDown();
+                return report;
             }
         };
         SwingUtilities.invokeAndWait(() -> {
@@ -215,6 +227,47 @@ public class CheckDeclarationsAction_TestCase {
             assertTrue(action.isEnabled());
             assertTrue(updatedOnEdt.get());
         });
+    }
+
+    @Test
+    public void shouldFinishCheckingWhileTheReportRemainsOpen() throws Exception {
+        openReport();
+        SwingUtilities.invokeAndWait(() -> assertTrue(action.isEnabled()));
+        verify(report).addWindowListener(any(WindowListener.class));
+        verify(report, never()).dispose();
+    }
+
+    @Test
+    public void shouldCloseAllOpenReportsWhenTheActionIsDisposed() throws Exception {
+        JDialog first = report;
+        openReport();
+        report = mock(JDialog.class);
+        when(report.isDisplayable()).thenReturn(true);
+        openReport();
+        SwingUtilities.invokeAndWait(action::dispose);
+        verify(first).dispose();
+        verify(report).dispose();
+        assertFalse(action.isEnabled());
+    }
+
+    @Test
+    public void shouldReleaseTrackingWhenAReportCloses() throws Exception {
+        openReport();
+        ArgumentCaptor<WindowListener> closed = ArgumentCaptor.forClass(WindowListener.class);
+        verify(report).addWindowListener(closed.capture());
+        SwingUtilities.invokeAndWait(() -> closed.getValue().windowClosed(
+                new WindowEvent(report, WindowEvent.WINDOW_CLOSED)));
+        SwingUtilities.invokeAndWait(action::dispose);
+        verify(report, never()).dispose();
+    }
+
+    private void openReport() throws Exception {
+        reportShown = new CountDownLatch(1);
+        active.set(populatedOntology("urn:report:" + ontologies.getOntologies().size()));
+        fire(EventType.ONTOLOGY_LOADED);
+        SwingUtilities.invokeAndWait(() -> action.actionPerformed(new ActionEvent(this, 0, "check")));
+        assertTrue(reportShown.await(5, TimeUnit.SECONDS));
+        SwingUtilities.invokeAndWait(() -> { });
     }
 
     private OWLOntology populatedOntology(String iri) throws Exception {
