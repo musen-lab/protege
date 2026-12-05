@@ -66,7 +66,7 @@ public class MissingDeclarationChecker_TestCase {
     }
 
     @Test
-    public void shouldKeepAmbiguousTargetsAbsentAndCapturePlacementChangesInNewFindings() throws Exception {
+    public void shouldDefaultAmbiguousTargetsToTheCheckedOntologyAndCapturePlacementChanges() throws Exception {
         OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
         OWLDataFactory df = manager.getOWLDataFactory();
         OWLOntology root = manager.createOntology(IRI.create("http://example.org/root"));
@@ -78,15 +78,47 @@ public class MissingDeclarationChecker_TestCase {
             manager.addAxiom(member, df.getOWLSubClassOfAxiom(entity, df.getOWLThing()));
         }
         MissingDeclarationFinding before = checker.check(root).getFindings().get(0);
-        assertEquals(Optional.empty(), before.getPlacementOntology());
+        assertEquals(Optional.of(root.getOntologyID()), before.getPlacementOntology());
         manager.applyChange(new AddImport(left, df.getOWLImportsDeclaration(right.getOntologyID().getOntologyIRI().get())));
         MissingDeclarationFinding after = checker.check(root).getFindings().get(0);
         assertEquals(Optional.of(right.getOntologyID()), after.getPlacementOntology());
         assertEquals(before.getMentioningOntologies(), after.getMentioningOntologies());
         assertNotEquals(before, after);
-        assertEquals(Optional.empty(), before.getPlacementOntology());
+        assertEquals(Optional.of(root.getOntologyID()), before.getPlacementOntology());
         manager.applyChange(new AddImport(right, df.getOWLImportsDeclaration(left.getOntologyID().getOntologyIRI().get())));
-        assertEquals(Optional.empty(), checker.check(root).getFindings().get(0).getPlacementOntology());
+        assertEquals(Optional.of(root.getOntologyID()), checker.check(root).getFindings().get(0).getPlacementOntology());
+    }
+
+    @Test
+    public void shouldPreserveAnonymousAndVersionedCurrentOntologyDefaultsForPunnedEntities() throws Exception {
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        OWLDataFactory df = manager.getOWLDataFactory();
+        OWLOntology anonymous = manager.createOntology();
+        OWLOntology versioned = manager.createOntology(new OWLOntologyID(
+                IRI.create("urn:current"), IRI.create("urn:current-version")));
+        int ordinal = 0;
+        for (OWLOntology root : new OWLOntology[]{anonymous, versioned}) {
+            OWLOntology left = manager.createOntology(IRI.create("urn:left" + ordinal));
+            OWLOntology right = manager.createOntology(IRI.create("urn:right" + ordinal++));
+            IRI punned = IRI.create("urn:punned");
+            OWLClass clazz = df.getOWLClass(punned);
+            OWLNamedIndividual individual = df.getOWLNamedIndividual(punned);
+            for (OWLOntology member : new OWLOntology[]{left, right}) {
+                manager.applyChange(new AddImport(root,
+                        df.getOWLImportsDeclaration(member.getOntologyID().getOntologyIRI().get())));
+                manager.addAxiom(member, df.getOWLClassAssertionAxiom(clazz, individual));
+            }
+            List<MissingDeclarationFinding> findings = checker.check(root).getFindings();
+            assertEquals(2, findings.size());
+            for (MissingDeclarationFinding finding : findings) {
+                assertEquals(Optional.of(root.getOntologyID()), finding.getPlacementOntology());
+                assertEquals(2, finding.getMentioningOntologies().size());
+                assertFalse(finding.getMentioningOntologies().contains(root.getOntologyID()));
+            }
+            assertTrue(root.getAxioms().isEmpty());
+            assertEquals(1, left.getAxiomCount());
+            assertEquals(1, right.getAxiomCount());
+        }
     }
 
     @Test
@@ -98,7 +130,7 @@ public class MissingDeclarationChecker_TestCase {
         OWLOntology observed = org.mockito.Mockito.spy(root);
         DeclarationIndex index = DeclarationIndex.over(observed);
         org.mockito.Mockito.clearInvocations(observed);
-        MissingDeclarationFinding finding = checker.check(index).getFindings().get(0);
+        MissingDeclarationFinding finding = checker.check(index, root.getOntologyID()).getFindings().get(0);
         assertEquals(Optional.of(root.getOntologyID()), finding.getPlacementOntology());
         org.mockito.Mockito.verifyNoInteractions(observed);
     }

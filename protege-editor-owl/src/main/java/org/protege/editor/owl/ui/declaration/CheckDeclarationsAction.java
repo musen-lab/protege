@@ -13,7 +13,11 @@ import org.slf4j.LoggerFactory;
 
 import javax.swing.*;
 import java.awt.event.ActionEvent;
-import java.util.List;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -32,7 +36,8 @@ public class CheckDeclarationsAction extends ProtegeOWLAction {
 
     private static final Logger logger = LoggerFactory.getLogger(CheckDeclarationsAction.class);
 
-    private SwingWorker<List<Object>, Void> checkWorker;
+    private SwingWorker<DeclarationCheckTableModel.ReportData, Void> checkWorker;
+    private final Set<JDialog> reportDialogs = new HashSet<>();
     private boolean disposed;
     private final OWLModelManagerListener modelListener = event -> requestEnabledUpdate();
     private final OWLOntologyChangeListener contentListener = changes -> requestEnabledUpdate();
@@ -49,9 +54,9 @@ public class CheckDeclarationsAction extends ProtegeOWLAction {
         OWLOntologyManager manager = getOWLModelManager().getOWLOntologyManager();
         manager.addOntologyChangeListener(listener);
         setEnabled(false);
-        checkWorker = new SwingWorker<List<Object>, Void>() {
+        checkWorker = new SwingWorker<DeclarationCheckTableModel.ReportData, Void>() {
             @Override
-            protected List<Object> doInBackground() {
+            protected DeclarationCheckTableModel.ReportData doInBackground() {
                 DeclarationReport report = DeclarationChecker.forcingAllChecks().check(ontology);
                 return DeclarationCheckReportPanel.rows(DeclarationReportOutline.of(report));
             }
@@ -62,14 +67,23 @@ public class CheckDeclarationsAction extends ProtegeOWLAction {
                     if (disposed || isCancelled()) {
                         return;
                     }
-                    List<Object> rows = get();
+                    DeclarationCheckTableModel.ReportData rows = get();
                     if (!hasCheckableOntology()) {
                         return;
                     }
                     if (changed.get() || getOWLModelManager().getActiveOntology() != ontology) {
                         throw new IllegalStateException("The ontologies changed during the check. Run the check again.");
                     }
-                    DeclarationCheckReportPanel.showDialog(getOWLEditorKit(), rows);
+                    JDialog dialog = showReport(rows);
+                    if (dialog.isDisplayable()) {
+                        reportDialogs.add(dialog);
+                        dialog.addWindowListener(new WindowAdapter() {
+                            @Override
+                            public void windowClosed(WindowEvent event) {
+                                reportDialogs.remove(dialog);
+                            }
+                        });
+                    }
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
                     showFailure(ex);
@@ -85,6 +99,10 @@ public class CheckDeclarationsAction extends ProtegeOWLAction {
             }
         };
         checkWorker.execute();
+    }
+
+    JDialog showReport(DeclarationCheckTableModel.ReportData report) {
+        return DeclarationCheckReportPanel.showDialog(getOWLEditorKit(), report);
     }
 
     private void showFailure(Throwable error) {
@@ -126,6 +144,17 @@ public class CheckDeclarationsAction extends ProtegeOWLAction {
         setEnabled(false);
         if (checkWorker != null) {
             checkWorker.cancel(false);
+        }
+        Runnable closeReports = () -> {
+            for (JDialog report : new ArrayList<>(reportDialogs)) {
+                report.dispose();
+            }
+            reportDialogs.clear();
+        };
+        if (SwingUtilities.isEventDispatchThread()) {
+            closeReports.run();
+        } else {
+            SwingUtilities.invokeLater(closeReports);
         }
     }
 }

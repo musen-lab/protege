@@ -97,6 +97,6 @@ public class DeclarationChecker {
                     MisplacedDeclarationReport.skipped(DeclarationCheckStatus.SKIPPED));
         }
         DeclarationIndex index = DeclarationIndex.over(ontology);
-        return DeclarationReport.get(missingChecker.check(index), misplacedChecker.check(index));
+        return DeclarationReport.get(missingChecker.check(index, ontology.getOntologyID()), misplacedChecker.check(index));
     }
 }

@@ -4,9 +4,11 @@ import org.protege.editor.owl.model.declaration.MissingDeclarationFinding;
 import org.protege.editor.owl.model.declaration.MissingDeclarationReport;
 
 import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.OWLOntologyID;
 
 import javax.annotation.Nonnull;
 import java.util.Comparator;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 import static com.google.common.base.Preconditions.checkNotNull;
@@ -28,9 +30,9 @@ import static com.google.common.base.Preconditions.checkNotNull;
  * exempt: every other entity the closure uses must be declared somewhere within it, whoever
  * publishes the vocabulary it belongs to.
  *
- * <p>Each finding also records an optional suggested placement using {@link FirstMentionStrategy}.
- * The strategy shares the existing declaration index, so recording placements needs no additional
- * ontology traversal.
+ * <p>Each finding records a suggested placement using {@link FirstMentionStrategy}, falling back
+ * to the checked ontology when no unique first mention exists. The strategy shares the existing
+ * declaration index, so recording placements needs no additional ontology traversal.
  *
  * <p>This check is read-only and does not modify the ontology.
  *
@@ -57,7 +59,7 @@ public class MissingDeclarationChecker {
     @Nonnull
     public MissingDeclarationReport check(@Nonnull OWLOntology ontology) {
         checkNotNull(ontology);
-        return check(DeclarationIndex.over(ontology));
+        return check(DeclarationIndex.over(ontology), ontology.getOntologyID());
     }
 
     /**
@@ -67,11 +69,14 @@ public class MissingDeclarationChecker {
      * traversal of the import closure.
      *
      * @param index the index of the import closure to check
+     * @param defaultDestination the checked ontology, used when placement is not unique
      * @return a report containing the missing declarations in deterministic order
      */
     @Nonnull
-    MissingDeclarationReport check(@Nonnull DeclarationIndex index) {
+    MissingDeclarationReport check(@Nonnull DeclarationIndex index,
+                                   @Nonnull OWLOntologyID defaultDestination) {
         checkNotNull(index);
+        checkNotNull(defaultDestination);
         FirstMentionStrategy placements = new FirstMentionStrategy(index);
         return MissingDeclarationReport.get(index.getEntities().stream()
                 .filter(entity -> !StandardVocabulary.contains(entity))
@@ -79,7 +84,7 @@ public class MissingDeclarationChecker {
                 .map(entity -> MissingDeclarationFinding.create(
                         entity,
                         index.getMentioningOntologies(entity),
-                        placements.resolve(entity)))
+                        Optional.of(placements.resolve(entity).orElse(defaultDestination))))
                 .sorted(BY_NAME_THEN_KIND)
                 .collect(Collectors.toList()));
     }
