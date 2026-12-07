@@ -372,7 +372,7 @@ public final class DeclarationCheckReportPanel extends JPanel {
 
     @Override
     public Dimension getPreferredSize() {
-        return new Dimension(Math.max(1000, super.getPreferredSize().width), 500);
+        return new Dimension(Math.max(800, super.getPreferredSize().width), 500);
     }
 
     public static void showDialog(@Nonnull OWLEditorKit owlEditorKit,

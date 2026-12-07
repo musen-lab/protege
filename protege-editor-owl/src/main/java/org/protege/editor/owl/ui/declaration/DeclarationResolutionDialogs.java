@@ -27,22 +27,22 @@ final class DeclarationResolutionDialogs implements DeclarationResolutionActions
     @Override
     public DestinationChoice chooseMissingTarget(OWLEntity entity, List<OWLOntology> ontologies,
                                            Optional<OWLOntologyID> suggested, int index, int total) {
-        return chooseTarget("Add the missing declaration for", entity, ontologies, suggested, index, total);
+        return chooseTarget("Add the missing declaration for", entity, ontologies, suggested, index, total, "missing");
     }
 
     @Override
     public DestinationChoice chooseMisplacedTarget(OWLEntity entity, List<OWLOntology> ontologies,
                                              Optional<OWLOntologyID> suggested, int index, int total) {
-        return chooseTarget("Move the misplaced declaration for", entity, ontologies, suggested, index, total);
+        return chooseTarget("Move the misplaced declaration for", entity, ontologies, suggested, index, total, "misplaced");
     }
 
     private DestinationChoice chooseTarget(String instruction, OWLEntity entity, List<OWLOntology> ontologies,
-                                            Optional<OWLOntologyID> suggested, int index, int total) {
+                                            Optional<OWLOntologyID> suggested, int index, int total, String type) {
         DeclarationDestinationPanel choice = new DeclarationDestinationPanel(
                 entityRenderer, entity, ontologies, suggested, instruction);
         JOptionPane prompt = destinationPrompt(choice.getComponent());
         JDialog dialog = prompt.createDialog(parent,
-                "Choose declaration destination (" + index + " of " + total + ")");
+                "Choose destination of " + type + " entity (" + index + " of " + total + ")");
         try {
             while (true) {
                 prompt.setValue(JOptionPane.UNINITIALIZED_VALUE);

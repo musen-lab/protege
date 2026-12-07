@@ -574,7 +574,7 @@ public class DeclarationResolutionActions_TestCase {
                         control.setFont(originalFont.deriveFont(size));
                     }
                 }
-                assertTrue(panel.getPreferredSize().width >= 1000);
+                assertTrue(panel.getPreferredSize().width >= 800);
                 assertTrue(panel.getPreferredSize().width >= actions.getToolbar().getPreferredSize().width);
                 panel.setSize(panel.getPreferredSize());
                 panel.doLayout();
