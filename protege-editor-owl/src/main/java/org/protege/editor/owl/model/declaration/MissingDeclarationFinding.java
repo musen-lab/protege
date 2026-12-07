@@ -20,6 +20,24 @@ import static com.google.common.base.Preconditions.checkNotNull;
 @AutoValue
 public abstract class MissingDeclarationFinding {
 
+    /** How a missing declaration's suggested destination was selected. */
+    public enum PlacementMethod {
+        IMPORT_CLOSURE("Import closure"),
+        CURRENT_ONTOLOGY_DEFAULT("Current ontology (default)");
+
+        private final String label;
+
+        PlacementMethod(String label) {
+            this.label = label;
+        }
+
+        /** Returns the compact method name shown with a suggestion. */
+        @Nonnull
+        public String getLabel() {
+            return label;
+        }
+    }
+
     /**
      * Creates a finding for an undeclared entity.
      *
@@ -32,12 +50,22 @@ public abstract class MissingDeclarationFinding {
     public static MissingDeclarationFinding create(@Nonnull OWLEntity entity,
                                                    @Nonnull Collection<OWLOntologyID> mentioningOntologies,
                                                    @Nonnull Optional<OWLOntologyID> placementOntology) {
+        return create(entity, mentioningOntologies, placementOntology, Optional.empty());
+    }
+
+    /** Creates a finding with the recorded placement method, when known. */
+    @Nonnull
+    public static MissingDeclarationFinding create(@Nonnull OWLEntity entity,
+                                                   @Nonnull Collection<OWLOntologyID> mentioningOntologies,
+                                                   @Nonnull Optional<OWLOntologyID> placementOntology,
+                                                   @Nonnull Optional<PlacementMethod> placementMethod) {
         checkNotNull(entity);
         checkNotNull(mentioningOntologies);
         return new AutoValue_MissingDeclarationFinding(entity,
                 DeclarationSeverity.of(entity),
                 ImmutableSet.copyOf(mentioningOntologies),
-                checkNotNull(placementOntology));
+                checkNotNull(placementOntology),
+                checkNotNull(placementMethod));
     }
 
     /**
@@ -71,6 +99,10 @@ public abstract class MissingDeclarationFinding {
      */
     @Nonnull
     public abstract Optional<OWLOntologyID> getPlacementOntology();
+
+    /** Returns the recorded suggestion method; legacy findings may not carry one. */
+    @Nonnull
+    public abstract Optional<PlacementMethod> getPlacementMethod();
 
     /**
      * Gets the type of the undeclared entity.

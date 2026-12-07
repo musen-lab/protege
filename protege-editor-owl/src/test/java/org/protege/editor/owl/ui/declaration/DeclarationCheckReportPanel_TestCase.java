@@ -98,6 +98,7 @@ public class DeclarationCheckReportPanel_TestCase {
                 Collections.singletonList(referring), Optional.of(target));
         DeclarationCheckTableModel.Row row = rows(Collections.singletonList(finding)).rows.get(0);
         assertSame(finding, row.finding);
+        assertFalse(row.selectionMethod.isPresent()); // Do not guess a method for legacy snapshots.
         assertEquals("Suggested fix: Add the declaration axiom to http://example.org/target", row.detail);
         finding = MissingDeclarationFinding.create(entity, Collections.emptyList(), Optional.empty());
         row = rows(Collections.singletonList(finding)).rows.get(0);
@@ -154,11 +155,13 @@ public class DeclarationCheckReportPanel_TestCase {
     @Test
     public void shouldShowConciseDetailsForSingleRowsAndOnlyTheCountForMultipleRows() throws Exception {
         OWLDataFactory factory = OWLManager.getOWLDataFactory();
-        MissingDeclarationFinding missing = missing(factory.getOWLClass(IRI.create("urn:cheese")),
-                Optional.of(id("http://example.org/cheeses.owl")));
+        MissingDeclarationFinding missing = MissingDeclarationFinding.create(
+                factory.getOWLClass(IRI.create("urn:cheese")), Collections.emptyList(),
+                Optional.of(id("http://example.org/cheeses.owl")),
+                Optional.of(MissingDeclarationFinding.PlacementMethod.IMPORT_CLOSURE));
         MisplacedDeclarationFinding misplaced = MisplacedDeclarationFinding.create(
                 factory.getOWLClass(IRI.create("urn:spice")), id("http://example.org/spices.owl"),
-                Collections.singletonList(id("urn:source")), "test-rule");
+                Collections.singletonList(id("urn:source")), "misplaced.rule.use.namespace");
         DeclarationReportOutline outline = DeclarationReportOutline.of(DeclarationReport.get(
                 MissingDeclarationReport.get(Collections.singletonList(missing)),
                 MisplacedDeclarationReport.get(Collections.singletonList(misplaced))));
@@ -173,32 +176,128 @@ public class DeclarationCheckReportPanel_TestCase {
             int missingView = table.convertRowIndexToView(0);
             int misplacedView = table.convertRowIndexToView(1);
             table.setRowSelectionInterval(missingView, missingView);
-            assertEquals("Missing class declaration\nAdd a declaration for Mozzarella topping to cheeses.owl.", details.getText());
+            assertEquals("Missing class declaration\nAdd a declaration for Mozzarella topping to cheeses.owl ontology."
+                    + "\nThe suggestion was made using import-closure analysis because it provides the unique first mention of the entity in the import hierarchy.", details.getText());
             assertBoldText(details, "Missing class declaration", true);
             assertBoldText(details, "Add a declaration for ", false);
             assertBoldText(details, "Mozzarella topping", true);
             assertBoldText(details, " to ", false);
             assertBoldText(details, "cheeses.owl", true);
+            assertBoldText(details, " ontology.", false);
+            assertBoldText(details, "The suggestion was made using ", false);
+            assertBoldText(details, "import-closure analysis", true);
+            assertBoldText(details, " because it provides the unique first mention of the entity in the import hierarchy.", false);
             assertBoldText(details, ".", false, details.getText().length() - 1);
             table.setRowSelectionInterval(misplacedView, misplacedView);
-            assertEquals("Misplaced class declaration\nMove the declaration for Chilli flakes topping to spices.owl.", details.getText());
+            assertEquals("Misplaced class declaration\nMove the declaration for Chilli flakes topping to spices.owl ontology."
+                    + "\nThe suggestion was made using IRI prefix matching because its IRI matches the entity’s IRI prefix.", details.getText());
             assertBoldText(details, "Misplaced class declaration", true);
             assertBoldText(details, "Move the declaration for ", false);
             assertBoldText(details, "Chilli flakes topping", true);
             assertBoldText(details, "spices.owl", true);
+            assertBoldText(details, " ontology.", false);
+            assertBoldText(details, "The suggestion was made using ", false);
+            assertBoldText(details, "IRI prefix matching", true);
+            assertBoldText(details, " because its IRI matches the entity’s IRI prefix.", false);
             table.getModel().setValueAt(true, 0, CHECKED);
             table.getModel().setValueAt(true, 1, CHECKED);
             assertEquals("2 issues selected", details.getText());
             assertBoldText(details, "2 issues selected", true);
             table.getModel().setValueAt(false, 0, CHECKED);
-            assertEquals("Misplaced class declaration\nMove the declaration for Chilli flakes topping to spices.owl.", details.getText());
+            assertEquals("Misplaced class declaration\nMove the declaration for Chilli flakes topping to spices.owl ontology."
+                    + "\nThe suggestion was made using IRI prefix matching because its IRI matches the entity’s IRI prefix.", details.getText());
             table.getRowSorter().toggleSortOrder(DESTINATION);
             table.getRowSorter().toggleSortOrder(DESTINATION);
-            assertEquals("Misplaced class declaration\nMove the declaration for Chilli flakes topping to spices.owl.", details.getText());
+            assertEquals("Misplaced class declaration\nMove the declaration for Chilli flakes topping to spices.owl ontology."
+                    + "\nThe suggestion was made using IRI prefix matching because its IRI matches the entity’s IRI prefix.", details.getText());
             ((DeclarationCheckTableModel) table.getModel()).setAllChecked(false);
             assertEquals("Select a finding to see its suggested fix.", details.getText());
             assertBoldText(details, details.getText(), false);
         });
+    }
+
+    @Test
+    public void shouldExplainCurrentOntologyFallbackWithoutCallingItARule() throws Exception {
+        OWLEntity entity = OWLManager.getOWLDataFactory().getOWLClass(IRI.create("urn:cheese"));
+        List<OWLOntologyID> targets = Arrays.asList(id("http://example.org/pizza.owl"),
+                new OWLOntologyID(), new OWLOntologyID(IRI.create("http://example.org/pizza.owl"),
+                        IRI.create("http://example.org/pizza-v2.owl")));
+        for (OWLOntologyID target : targets) {
+            MissingDeclarationFinding finding = MissingDeclarationFinding.create(entity, Collections.emptyList(),
+                    Optional.of(target), Optional.of(MissingDeclarationFinding.PlacementMethod.CURRENT_ONTOLOGY_DEFAULT));
+            SwingUtilities.invokeAndWait(() -> {
+                DeclarationCheckReportPanel panel = new DeclarationCheckReportPanel(new DefaultListCellRenderer(),
+                        value -> "Mozzarella topping", rows(Collections.singletonList(finding)));
+                JTable table = findAll(panel, JTable.class).get(0);
+                table.setRowSelectionInterval(0, 0);
+                JTextPane details = findAll(panel, JTextPane.class).get(0);
+                String name = target.isAnonymous() ? OntologyIdFormat.format(target) : "pizza.owl";
+                assertEquals("Missing class declaration\nAdd a declaration for Mozzarella topping to " + name
+                        + " ontology.\nNo unique destination was found; suggesting the current ontology as the default.",
+                        details.getText());
+                assertBoldText(details, "Missing class declaration", true);
+                assertBoldText(details, "Mozzarella topping", true);
+                assertBoldText(details, name, true);
+                assertBoldText(details, " ontology.", false);
+                assertBoldText(details, "No unique destination was found; suggesting the ", false);
+                assertBoldText(details, "current ontology", true);
+                assertBoldText(details, " as the default.", false);
+                assertEquals(Optional.of(target), ((DeclarationCheckTableModel) table.getModel()).row(0).destination);
+            });
+        }
+    }
+
+    @Test
+    public void shouldShowImportClosureForAUniqueFirstMentionInTheCurrentOntology() throws Exception {
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        OWLDataFactory df = manager.getOWLDataFactory();
+        OWLOntology root = manager.createOntology(IRI.create("http://example.org/pizza.owl"));
+        OWLClass entity = df.getOWLClass(IRI.create("urn:cheese"));
+        manager.addAxiom(root, df.getOWLSubClassOfAxiom(entity, df.getOWLThing()));
+        DeclarationCheckTableModel.ReportData report = rows(new MissingDeclarationChecker().check(root).getFindings());
+        SwingUtilities.invokeAndWait(() -> {
+            DeclarationCheckReportPanel panel = new DeclarationCheckReportPanel(new DefaultListCellRenderer(),
+                    value -> "Mozzarella topping", report);
+            findAll(panel, JTable.class).get(0).setRowSelectionInterval(0, 0);
+            JTextPane details = findAll(panel, JTextPane.class).get(0);
+            assertEquals("Missing class declaration\nAdd a declaration for Mozzarella topping to pizza.owl ontology."
+                    + "\nThe suggestion was made using import-closure analysis because it provides the unique first mention of the entity in the import hierarchy.", details.getText());
+            assertBoldText(details, "import-closure analysis", true);
+            assertFalse(details.getText().contains("default"));
+        });
+    }
+
+    @Test
+    public void shouldShowRecordedOwnershipMethodsAsBoldLiteralText() throws Exception {
+        String[] ids = {"misplaced.rule.use.first.mention", "misplaced.rule.use.obo.identifier",
+                "misplaced.rule.use.namespace", "custom <b>& method"};
+        String[] labels = {"import-closure analysis", "OBO ID matching", "IRI prefix matching", "custom <b>& method"};
+        String[] reasons = {" because it provides the unique first mention of the entity in the import hierarchy.",
+                " because the entity’s OBO ID prefix matches the ontology’s short name.",
+                " because its IRI matches the entity’s IRI prefix.", "."};
+        for (int i = 0; i < ids.length; i++) {
+            String label = labels[i];
+            String prefix = i < 3 ? "The suggestion was made using " : "Based on ";
+            String reason = reasons[i];
+            MisplacedDeclarationFinding finding = MisplacedDeclarationFinding.create(
+                    OWLManager.getOWLDataFactory().getOWLClass(IRI.create("urn:spice")),
+                    id("http://example.org/spices.owl"), Collections.singletonList(id("urn:source")), ids[i]);
+            DeclarationReportOutline outline = DeclarationReportOutline.of(DeclarationReport.get(
+                    MissingDeclarationReport.get(Collections.emptyList()),
+                    MisplacedDeclarationReport.get(Collections.singletonList(finding))));
+            SwingUtilities.invokeAndWait(() -> {
+                DeclarationCheckReportPanel panel = new DeclarationCheckReportPanel(new DefaultListCellRenderer(),
+                        value -> "Chilli flakes topping", DeclarationCheckReportPanel.rows(outline));
+                findAll(panel, JTable.class).get(0).setRowSelectionInterval(0, 0);
+                JTextPane details = findAll(panel, JTextPane.class).get(0);
+                assertEquals("Misplaced class declaration\nMove the declaration for Chilli flakes topping to spices.owl ontology."
+                        + "\n" + prefix + label + reason, details.getText());
+                assertBoldText(details, prefix, false);
+                assertBoldText(details, label, true);
+                assertBoldText(details, reason, false, details.getText().length() - reason.length());
+                assertBoldText(details, ".", false, details.getText().length() - 1);
+            });
+        }
     }
 
     @Test
@@ -213,7 +312,7 @@ public class DeclarationCheckReportPanel_TestCase {
             table.setRowSelectionInterval(0, 0);
             JTextPane details = findAll(panel, JTextPane.class).get(0);
             String prefix = "Missing class declaration\nAdd a declaration for ";
-            assertEquals(prefix + name + " to cheeses.owl.", details.getText());
+            assertEquals(prefix + name + " to cheeses.owl ontology.", details.getText());
             assertFalse(details.isEditable());
             assertBoldText(details, name, true, prefix.length());
             assertBoldText(details, " to ", false, prefix.length() + name.length());
@@ -276,7 +375,7 @@ public class DeclarationCheckReportPanel_TestCase {
             String text = findAll(panel, JTextPane.class).get(0).getText();
             assertEquals("Misplaced class declaration\nMove the declaration for "
                     + finding.getEntity().getIRI().getShortForm() + " to "
-                    + longIri.substring(longIri.lastIndexOf('/') + 1) + ".", text);
+                    + longIri.substring(longIri.lastIndexOf('/') + 1) + " ontology.\nBased on test-rule.", text);
             Rectangle cell = table.getCellRect(0, ACTION, false);
             String tooltip = table.getToolTipText(new MouseEvent(table, MouseEvent.MOUSE_MOVED, 0, 0,
                     cell.x + 1, cell.y + 1, 0, false));

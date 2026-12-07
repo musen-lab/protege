@@ -320,9 +320,39 @@ public final class DeclarationCheckReportPanel extends JPanel {
             if (row.selectionDestination.isPresent()) {
                 appendDetail(" to ", false);
                 appendDetail(row.selectionDestination.get(), true);
-                appendDetail(".", false);
+                appendDetail(" ontology.", false);
             } else {
                 appendDetail("; choose a destination when resolving.", false);
+            }
+            if (row.selectionMethod.isPresent()) {
+                if (row.defaultDestination) {
+                    appendDetail("\nNo unique destination was found; suggesting the ", false);
+                    appendDetail("current ontology", true);
+                    appendDetail(" as the default.", false);
+                } else {
+                    String method = row.selectionMethod.get();
+                    switch (method) {
+                        case "IRI prefix":
+                            appendDetail("\nThe suggestion was made using ", false);
+                            appendDetail("IRI prefix matching", true);
+                            appendDetail(" because its IRI matches the entity’s IRI prefix.", false);
+                            break;
+                        case "OBO ID":
+                            appendDetail("\nThe suggestion was made using ", false);
+                            appendDetail("OBO ID matching", true);
+                            appendDetail(" because the entity’s OBO ID prefix matches the ontology’s short name.", false);
+                            break;
+                        case "Import closure":
+                            appendDetail("\nThe suggestion was made using ", false);
+                            appendDetail("import-closure analysis", true);
+                            appendDetail(" because it provides the unique first mention of the entity in the import hierarchy.", false);
+                            break;
+                        default:
+                            appendDetail("\nBased on ", false);
+                            appendDetail(method, true);
+                            appendDetail(".", false);
+                    }
+                }
             }
         }
         details.setCaretPosition(0);

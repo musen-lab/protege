@@ -81,10 +81,14 @@ public class MissingDeclarationChecker {
         return MissingDeclarationReport.get(index.getEntities().stream()
                 .filter(entity -> !StandardVocabulary.contains(entity))
                 .filter(entity -> !index.isDeclared(entity))
-                .map(entity -> MissingDeclarationFinding.create(
-                        entity,
-                        index.getMentioningOntologies(entity),
-                        Optional.of(placements.resolve(entity).orElse(defaultDestination))))
+                .map(entity -> {
+                    Optional<OWLOntologyID> placement = placements.resolve(entity);
+                    return MissingDeclarationFinding.create(entity, index.getMentioningOntologies(entity),
+                            Optional.of(placement.orElse(defaultDestination)),
+                            Optional.of(placement.isPresent()
+                                    ? MissingDeclarationFinding.PlacementMethod.IMPORT_CLOSURE
+                                    : MissingDeclarationFinding.PlacementMethod.CURRENT_ONTOLOGY_DEFAULT));
+                })
                 .sorted(BY_NAME_THEN_KIND)
                 .collect(Collectors.toList()));
     }

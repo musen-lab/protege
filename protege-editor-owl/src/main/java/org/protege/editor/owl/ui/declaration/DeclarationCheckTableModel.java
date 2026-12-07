@@ -171,6 +171,8 @@ final class DeclarationCheckTableModel extends AbstractTableModel {
         final String selectionHeading;
         final String selectionInstruction;
         final Optional<String> selectionDestination;
+        final Optional<String> selectionMethod;
+        final boolean defaultDestination;
         final String entityIri;
         final String entityType;
         final int ordinal;
@@ -179,16 +181,18 @@ final class DeclarationCheckTableModel extends AbstractTableModel {
         private final String versionIri;
 
         private Row(MissingDeclarationFinding finding, int ordinal) {
-            this(finding, finding.getEntity(), "Missing", "Add", finding.getPlacementOntology(), "", ordinal);
+            this(finding, finding.getEntity(), "Missing", "Add", finding.getPlacementOntology(), "",
+                    finding.getPlacementMethod().map(MissingDeclarationFinding.PlacementMethod::getLabel), ordinal);
         }
 
         private Row(MisplacedDeclarationFinding finding, int ordinal) {
             this(finding, finding.getEntity(), "Misplaced", "Move", Optional.of(finding.getOwningOntology()),
-                    " (based on: " + DeclarationReportOutline.shortRuleLabelOf(finding) + ")", ordinal);
+                    " (based on: " + DeclarationReportOutline.shortRuleLabelOf(finding) + ")",
+                    Optional.of(DeclarationReportOutline.shortRuleLabelOf(finding)), ordinal);
         }
 
         private Row(Object finding, OWLEntity entity, String issue, String action,
-                    Optional<OWLOntologyID> destination, String ruleHint, int ordinal) {
+                    Optional<OWLOntologyID> destination, String ruleHint, Optional<String> method, int ordinal) {
             this.finding = finding;
             this.entity = entity;
             this.issue = issue;
@@ -206,6 +210,11 @@ final class DeclarationCheckTableModel extends AbstractTableModel {
             selectionInstruction = finding instanceof MissingDeclarationFinding
                     ? "Add a declaration for " : "Move the declaration for ";
             selectionDestination = destination.map(Row::shortDestination);
+            selectionMethod = destination.isPresent() ? method : Optional.empty();
+            defaultDestination = finding instanceof MissingDeclarationFinding
+                    && ((MissingDeclarationFinding) finding).getPlacementMethod()
+                    .filter(value -> value == MissingDeclarationFinding.PlacementMethod.CURRENT_ONTOLOGY_DEFAULT)
+                    .isPresent();
             anonymous = destination.map(OWLOntologyID::isAnonymous).orElse(false);
             ontologyIri = destination.map(id -> id.isAnonymous() ? id.toString()
                     : id.getOntologyIRI().get().toString()).orElse("");

@@ -21,6 +21,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.junit.Assert.*;
+import static org.protege.editor.owl.model.declaration.MissingDeclarationFinding.PlacementMethod.*;
 
 /**
  * Verifies the findings produced by {@link MissingDeclarationChecker} and the entities it ignores.
@@ -62,6 +63,7 @@ public class MissingDeclarationChecker_TestCase {
         manager.addAxiom(module, df.getOWLSubClassOfAxiom(entity, df.getOWLThing()));
         MissingDeclarationFinding finding = checker.check(root).getFindings().get(0);
         assertEquals(Optional.of(module.getOntologyID()), finding.getPlacementOntology());
+        assertEquals(Optional.of(IMPORT_CLOSURE), finding.getPlacementMethod());
         assertEquals(2, finding.getMentioningOntologies().size());
     }
 
@@ -79,14 +81,18 @@ public class MissingDeclarationChecker_TestCase {
         }
         MissingDeclarationFinding before = checker.check(root).getFindings().get(0);
         assertEquals(Optional.of(root.getOntologyID()), before.getPlacementOntology());
+        assertEquals(Optional.of(CURRENT_ONTOLOGY_DEFAULT), before.getPlacementMethod());
         manager.applyChange(new AddImport(left, df.getOWLImportsDeclaration(right.getOntologyID().getOntologyIRI().get())));
         MissingDeclarationFinding after = checker.check(root).getFindings().get(0);
         assertEquals(Optional.of(right.getOntologyID()), after.getPlacementOntology());
+        assertEquals(Optional.of(IMPORT_CLOSURE), after.getPlacementMethod());
         assertEquals(before.getMentioningOntologies(), after.getMentioningOntologies());
         assertNotEquals(before, after);
         assertEquals(Optional.of(root.getOntologyID()), before.getPlacementOntology());
         manager.applyChange(new AddImport(right, df.getOWLImportsDeclaration(left.getOntologyID().getOntologyIRI().get())));
-        assertEquals(Optional.of(root.getOntologyID()), checker.check(root).getFindings().get(0).getPlacementOntology());
+        MissingDeclarationFinding cyclic = checker.check(root).getFindings().get(0);
+        assertEquals(Optional.of(root.getOntologyID()), cyclic.getPlacementOntology());
+        assertEquals(Optional.of(CURRENT_ONTOLOGY_DEFAULT), cyclic.getPlacementMethod());
     }
 
     @Test
@@ -112,6 +118,7 @@ public class MissingDeclarationChecker_TestCase {
             assertEquals(2, findings.size());
             for (MissingDeclarationFinding finding : findings) {
                 assertEquals(Optional.of(root.getOntologyID()), finding.getPlacementOntology());
+                assertEquals(Optional.of(CURRENT_ONTOLOGY_DEFAULT), finding.getPlacementMethod());
                 assertEquals(2, finding.getMentioningOntologies().size());
                 assertFalse(finding.getMentioningOntologies().contains(root.getOntologyID()));
             }
@@ -132,6 +139,8 @@ public class MissingDeclarationChecker_TestCase {
         org.mockito.Mockito.clearInvocations(observed);
         MissingDeclarationFinding finding = checker.check(index, root.getOntologyID()).getFindings().get(0);
         assertEquals(Optional.of(root.getOntologyID()), finding.getPlacementOntology());
+        // A unique first mention in root is not the current-ontology fallback, despite the same target.
+        assertEquals(Optional.of(IMPORT_CLOSURE), finding.getPlacementMethod());
         org.mockito.Mockito.verifyNoInteractions(observed);
     }
 
