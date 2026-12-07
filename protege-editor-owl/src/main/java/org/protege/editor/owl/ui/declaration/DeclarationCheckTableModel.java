@@ -108,6 +108,22 @@ final class DeclarationCheckTableModel extends AbstractTableModel {
         return checked.cardinality();
     }
 
+    /** One notification per gesture segment, rather than a selection rebuild for every row. */
+    void setCheckedRows(int[] rows, boolean value) {
+        int first = getRowCount();
+        int last = -1;
+        for (int row : rows) {
+            if (checked.get(row) != value) {
+                checked.set(row, value);
+                first = Math.min(first, row);
+                last = Math.max(last, row);
+            }
+        }
+        if (last >= 0) {
+            fireTableChanged(new TableModelEvent(this, first, last, CHECKED));
+        }
+    }
+
     void setAllChecked(boolean value) {
         if (getRowCount() > 0) {
             checked.set(0, getRowCount(), value);

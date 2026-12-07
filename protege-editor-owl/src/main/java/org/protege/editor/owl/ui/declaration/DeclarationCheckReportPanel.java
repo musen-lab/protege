@@ -42,6 +42,7 @@ public final class DeclarationCheckReportPanel extends JPanel {
     };
     private final JTable table;
     private DeclarationResolutionActions resolutionActions;
+    private DeclarationCheckboxGestures checkboxGestures;
     private boolean synchronizingChecks;
     private boolean sortingRows;
 
@@ -72,6 +73,9 @@ public final class DeclarationCheckReportPanel extends JPanel {
         table = new JTable(model) {
             @Override
             public void sorterChanged(RowSorterEvent event) {
+                if (checkboxGestures != null) {
+                    checkboxGestures.stopDragging();
+                }
                 sortingRows = true;
                 try {
                     super.sorterChanged(event);
@@ -86,6 +90,10 @@ public final class DeclarationCheckReportPanel extends JPanel {
 
             @Override
             public void changeSelection(int row, int column, boolean toggle, boolean extend) {
+                if (!synchronizingChecks && !sortingRows && checkboxGestures != null
+                        && column >= 0 && convertColumnIndexToModel(column) != DeclarationCheckTableModel.CHECKED) {
+                    checkboxGestures.reset();
+                }
                 if (!synchronizingChecks && !sortingRows && model.getCheckedRowCount() > 0) {
                     if (column >= 0 && convertColumnIndexToModel(column) == DeclarationCheckTableModel.CHECKED) {
                         return;
@@ -93,6 +101,24 @@ public final class DeclarationCheckReportPanel extends JPanel {
                     model.setAllChecked(false);
                 }
                 super.changeSelection(row, column, false, false);
+            }
+
+            @Override
+            protected void processMouseEvent(MouseEvent event) {
+                if (checkboxGestures != null && checkboxGestures.mouseEvent(event)) {
+                    event.consume();
+                    return;
+                }
+                super.processMouseEvent(event);
+            }
+
+            @Override
+            protected void processMouseMotionEvent(MouseEvent event) {
+                if (checkboxGestures != null && checkboxGestures.mouseMotionEvent(event)) {
+                    event.consume();
+                    return;
+                }
+                super.processMouseMotionEvent(event);
             }
 
             @Override
@@ -107,6 +133,7 @@ public final class DeclarationCheckReportPanel extends JPanel {
                         ? row.entityIri : row.detail;
             }
         };
+        checkboxGestures = new DeclarationCheckboxGestures(table, model);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setRowSorter(new DeclarationCheckTableModel.Sorter(model) {
             @Override
@@ -131,7 +158,7 @@ public final class DeclarationCheckReportPanel extends JPanel {
                 }
                 int column = table.convertColumnIndexToModel(viewColumn);
                 if (column == DeclarationCheckTableModel.CHECKED) {
-                    return "Check or clear all declaration issues.";
+                    return "Check or clear all declaration issues. Drag checkboxes or Shift-click to check a range.";
                 }
                 if (column == DeclarationCheckTableModel.ISSUE) {
                     return "Sort by issue type (Missing or Misplaced).";
@@ -194,6 +221,7 @@ public final class DeclarationCheckReportPanel extends JPanel {
                     if (table.isEditing()) {
                         table.getCellEditor().stopCellEditing();
                     }
+                    checkboxGestures.reset();
                     model.setAllChecked(model.getCheckedRowCount() != model.getRowCount());
                 }
             }
