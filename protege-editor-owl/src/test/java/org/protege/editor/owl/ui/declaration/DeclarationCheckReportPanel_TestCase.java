@@ -30,6 +30,48 @@ import static org.protege.editor.owl.model.declaration.DeclarationReportFixtures
 public class DeclarationCheckReportPanel_TestCase {
 
     @Test
+    public void shouldPaintSeamlessSingleAndMultipleRowSelections() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            DeclarationCheckReportPanel panel = panel(DeclarationReportOutline.of(report(2, 1, 3)));
+            JTable table = findAll(panel, JTable.class).get(0);
+            assertFalse(table.getShowHorizontalLines());
+            assertFalse(table.getShowVerticalLines());
+            assertEquals(new Dimension(0, 0), table.getIntercellSpacing());
+            assertTrue(table.getDefaultRenderer(Boolean.class) instanceof JCheckBox);
+            assertNotNull(table.getTableHeader().getUI());
+            table.setSelectionBackground(new Color(31, 79, 127));
+            table.setSize(1000, table.getRowHeight() * table.getRowCount());
+            table.doLayout();
+            for (int selectedCount : new int[]{1, 2}) {
+                if (selectedCount == 1) {
+                    table.setRowSelectionInterval(0, 0);
+                } else {
+                    table.getModel().setValueAt(true, table.convertRowIndexToModel(0), CHECKED);
+                    table.getModel().setValueAt(true, table.convertRowIndexToModel(1), CHECKED);
+                }
+                assertEquals(selectedCount, table.getSelectedRowCount());
+                java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(
+                        table.getWidth(), table.getHeight(), java.awt.image.BufferedImage.TYPE_INT_RGB);
+                Graphics2D graphics = image.createGraphics();
+                table.paint(graphics);
+                graphics.dispose();
+                for (int row = 0; row < selectedCount; row++) {
+                    for (int column = 0; column < table.getColumnCount(); column++) {
+                        Rectangle cell = table.getCellRect(row, column, true);
+                        assertEquals(cell, table.getCellRect(row, column, false));
+                        // Probe both sides of every column boundary and the bottom row seam,
+                        // away from native checkbox glyphs and renderer text.
+                        for (int x : new int[]{cell.x, cell.x + cell.width - 1}) {
+                            assertEquals(table.getSelectionBackground().getRGB(),
+                                    image.getRGB(x, cell.y + cell.height - 1));
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    @Test
     public void shouldPresentFlatFindingsWithoutCountersAndRetainEmptyMessages() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             DeclarationCheckReportPanel panel = panel(DeclarationReportOutline.of(report(2, 1, 3)));

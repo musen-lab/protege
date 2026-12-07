@@ -149,6 +149,8 @@ public final class DeclarationCheckReportPanel extends JPanel {
         });
         table.setUpdateSelectionOnSort(true);
         table.setFillsViewportHeight(true);
+        table.setShowGrid(false);
+        table.setIntercellSpacing(new Dimension(0, 0));
         table.setRowHeight(Math.max(24, table.getFontMetrics(table.getFont()).getHeight() + 8));
         table.setDefaultRenderer(OWLEntity.class, new EntityRenderer(entityRenderer));
         table.setToolTipText("");
