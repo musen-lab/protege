@@ -3,6 +3,7 @@ package org.protege.editor.owl.ui.declaration;
 import org.protege.editor.core.ui.util.ComponentFactory;
 import org.protege.editor.owl.OWLEditorKit;
 import org.protege.editor.owl.model.OWLModelManager;
+import org.protege.editor.owl.model.OWLWorkspace;
 import org.protege.editor.owl.model.declaration.reporting.DeclarationReportOutline;
 import org.semanticweb.owlapi.model.OWLEntity;
 import org.semanticweb.owlapi.model.OWLOntology;
@@ -16,6 +17,7 @@ import javax.swing.text.BadLocationException;
 import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.StyleConstants;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
@@ -46,6 +48,7 @@ public final class DeclarationCheckReportPanel extends JPanel {
         this(DeclarationDestinationPanel.entityRenderer(checkNotNull(owlEditorKit)),
                 entity -> owlEditorKit.getOWLModelManager().getDisabmiguatedRendering(entity, UNESCAPED_RENDERING),
                 report);
+        installEntityNavigation(owlEditorKit.getOWLWorkspace());
         OWLOntology root = owlEditorKit.getOWLModelManager().getActiveOntology();
         installResolutionActions(owlEditorKit.getOWLModelManager(), root,
                 new DeclarationResolutionDialogs(this, DeclarationDestinationPanel.entityRenderer(owlEditorKit)));
@@ -207,6 +210,26 @@ public final class DeclarationCheckReportPanel extends JPanel {
             dialog.dispose();
             throw ex;
         }
+    }
+
+    /** Uses the same selection/display route as search results without dismissing this report. */
+    void installEntityNavigation(OWLWorkspace workspace) {
+        checkNotNull(workspace);
+        table.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent event) {
+                if (event.getClickCount() != 2 || !SwingUtilities.isLeftMouseButton(event) || !table.isEnabled()) {
+                    return;
+                }
+                int viewRow = table.rowAtPoint(event.getPoint());
+                if (viewRow < 0 || table.columnAtPoint(event.getPoint()) < 0) {
+                    return;
+                }
+                OWLEntity entity = model.row(table.convertRowIndexToModel(viewRow)).entity;
+                workspace.getOWLSelectionModel().setSelectedEntity(entity);
+                workspace.displayOWLEntity(entity);
+            }
+        });
     }
 
     void installResolutionActions(OWLModelManager manager, OWLOntology root,

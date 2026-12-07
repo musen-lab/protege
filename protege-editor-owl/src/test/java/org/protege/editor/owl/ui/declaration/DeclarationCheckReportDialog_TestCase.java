@@ -5,8 +5,11 @@ import org.junit.Before;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 import org.protege.editor.owl.model.OWLModelManager;
+import org.protege.editor.owl.model.OWLWorkspace;
+import org.protege.editor.owl.model.selection.OWLSelectionModel;
 import org.protege.editor.owl.model.declaration.reporting.DeclarationReportOutline;
 import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.OWLEntity;
 import org.semanticweb.owlapi.model.OWLOntologyChangeListener;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
 
@@ -15,6 +18,7 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dialog;
 import java.awt.GraphicsEnvironment;
+import java.awt.event.MouseEvent;
 import java.awt.event.WindowEvent;
 import java.util.Collections;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -32,6 +36,8 @@ public class DeclarationCheckReportDialog_TestCase {
     private DeclarationCheckReportPanel panel;
     private OWLOntologyManager manager;
     private OWLOntologyChangeListener listener;
+    private OWLWorkspace workspace;
+    private OWLSelectionModel selection;
 
     @Before
     public void setUp() throws Exception {
@@ -48,6 +54,10 @@ public class DeclarationCheckReportDialog_TestCase {
             panel = new DeclarationCheckReportPanel(new DefaultListCellRenderer(),
                     DeclarationCheckReportPanel.rows(DeclarationReportOutline.of(report(1, 0, 1))));
             panel.installResolutionActions(model, root, mock(DeclarationResolutionActions.Interaction.class));
+            workspace = mock(OWLWorkspace.class);
+            selection = mock(OWLSelectionModel.class);
+            when(workspace.getOWLSelectionModel()).thenReturn(selection);
+            panel.installEntityNavigation(workspace);
             dialog = panel.createDialog(owner);
             dialog.setLocation(-10000, -10000);
         });
@@ -88,6 +98,27 @@ public class DeclarationCheckReportDialog_TestCase {
     }
 
     @Test
+    public void shouldNavigateOnDoubleClickWithoutClosingTheResultsWindow() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            dialog.setVisible(true);
+            JTable table = findTable(panel);
+            table.getRowSorter().toggleSortOrder(3);
+            table.getRowSorter().toggleSortOrder(3);
+            OWLEntity target = ((DeclarationCheckTableModel) table.getModel()).row(
+                    table.convertRowIndexToModel(0)).entity;
+            java.awt.Rectangle cell = table.getCellRect(0, 1, false);
+            table.dispatchEvent(new MouseEvent(table, MouseEvent.MOUSE_CLICKED, 0, 0,
+                    cell.x + 1, cell.y + 1, 2, false, MouseEvent.BUTTON1));
+            verify(selection).setSelectedEntity(target);
+            verify(workspace).displayOWLEntity(target);
+            assertTrue(dialog.isDisplayable());
+            assertTrue(dialog.isShowing());
+            assertSame(dialog, SwingUtilities.getWindowAncestor(table));
+            verify(manager, never()).removeOntologyChangeListener(listener);
+        });
+    }
+
+    @Test
     public void shouldDisposeTheReportAndControllerWhenOKIsChosen() throws Exception {
         SwingUtilities.invokeAndWait(() -> ((JOptionPane) dialog.getContentPane()).setValue(JOptionPane.OK_OPTION));
         assertClosedAndCleanedUp();
@@ -112,6 +143,21 @@ public class DeclarationCheckReportDialog_TestCase {
             dialog.dispose();
         });
         verify(manager, times(1)).removeOntologyChangeListener(listener);
+    }
+
+    private static JTable findTable(Container container) {
+        for (Component component : container.getComponents()) {
+            if (component instanceof JTable) {
+                return (JTable) component;
+            }
+            if (component instanceof Container) {
+                JTable found = findTable((Container) component);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     private static JButton findButton(Component component, String text) {

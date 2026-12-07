@@ -2,6 +2,9 @@ package org.protege.editor.owl.ui.declaration;
 
 import org.junit.Test;
 import org.protege.editor.owl.model.declaration.*;
+import org.protege.editor.owl.model.OWLWorkspace;
+import org.protege.editor.owl.model.selection.OWLSelectionModel;
+import org.mockito.InOrder;
 import org.protege.editor.owl.model.declaration.detection.MissingDeclarationChecker;
 import org.protege.editor.owl.model.declaration.reporting.DeclarationReportOutline;
 import org.semanticweb.owlapi.apibinding.OWLManager;
@@ -19,6 +22,7 @@ import java.util.Optional;
 import java.util.function.Function;
 
 import static org.junit.Assert.*;
+import static org.mockito.Mockito.*;
 import static org.protege.editor.owl.model.declaration.DeclarationReportFixtures.report;
 
 /** Exercises the actual Swing table, view/model mapping, lead details and refresh behavior. */
@@ -337,6 +341,133 @@ public class DeclarationCheckReportPanel_TestCase {
             assertEquals(10_000, table.getRowCount());
             assertEquals(0, table.getSelectedRowCount());
         });
+    }
+
+    @Test
+    public void shouldNavigateToTheDoubleClickedFindingAfterSortingRatherThanTheSelectedRow() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            DeclarationCheckReportPanel panel = panel(DeclarationReportOutline.of(report(1, 0, 1)));
+            OWLWorkspace workspace = mock(OWLWorkspace.class);
+            OWLSelectionModel selection = mock(OWLSelectionModel.class);
+            when(workspace.getOWLSelectionModel()).thenReturn(selection);
+            panel.installEntityNavigation(workspace);
+            JTable table = findAll(panel, JTable.class).get(0);
+            table.setSize(1000, 300);
+            DeclarationCheckTableModel model = (DeclarationCheckTableModel) table.getModel();
+            OWLEntity target = model.row(0).entity;
+            int other = table.convertRowIndexToView(1);
+            table.setRowSelectionInterval(other, other);
+            InOrder order = inOrder(workspace, selection);
+            for (int column : new int[]{0, 1, 2, 3}) {
+                for (int direction = 0; direction < 2; direction++) {
+                    table.getRowSorter().toggleSortOrder(column);
+                    assertEquals(1, table.convertRowIndexToModel(table.getSelectedRow()));
+                    clickRow(table, table.convertRowIndexToView(0), 2, MouseEvent.BUTTON1);
+                    order.verify(workspace).getOWLSelectionModel();
+                    order.verify(selection).setSelectedEntity(target);
+                    order.verify(workspace).displayOWLEntity(target);
+                }
+            }
+            verify(selection, times(8)).setSelectedEntity(target);
+            assertEquals(2, table.getRowCount());
+        });
+    }
+
+    @Test
+    public void shouldPreserveTypedEntityIdentityDuringDoubleClickNavigation() throws Exception {
+        IRI iri = IRI.create("urn:punned");
+        OWLClass clazz = OWLManager.getOWLDataFactory().getOWLClass(iri);
+        OWLNamedIndividual individual = OWLManager.getOWLDataFactory().getOWLNamedIndividual(iri);
+        SwingUtilities.invokeAndWait(() -> {
+            DeclarationCheckReportPanel panel = new DeclarationCheckReportPanel(new DefaultListCellRenderer(),
+                    rows(Arrays.asList(missing(clazz, Optional.empty()), missing(individual, Optional.empty()))));
+            OWLWorkspace workspace = mock(OWLWorkspace.class);
+            OWLSelectionModel selection = mock(OWLSelectionModel.class);
+            when(workspace.getOWLSelectionModel()).thenReturn(selection);
+            panel.installEntityNavigation(workspace);
+            JTable table = findAll(panel, JTable.class).get(0);
+            table.setSize(1000, 300);
+            clickRow(table, table.convertRowIndexToView(0), 2, MouseEvent.BUTTON1);
+            clickRow(table, table.convertRowIndexToView(1), 2, MouseEvent.BUTTON1);
+            InOrder order = inOrder(workspace, selection);
+            order.verify(workspace).getOWLSelectionModel();
+            order.verify(selection).setSelectedEntity(clazz);
+            order.verify(workspace).displayOWLEntity(clazz);
+            order.verify(workspace).getOWLSelectionModel();
+            order.verify(selection).setSelectedEntity(individual);
+            order.verify(workspace).displayOWLEntity(individual);
+        });
+    }
+
+    @Test
+    public void shouldIgnoreSingleRightHeaderAndEmptyAreaClicksForNavigation() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            DeclarationCheckReportPanel panel = panel(DeclarationReportOutline.of(report(1, 0, 1)));
+            OWLWorkspace workspace = mock(OWLWorkspace.class);
+            OWLSelectionModel selection = mock(OWLSelectionModel.class);
+            when(workspace.getOWLSelectionModel()).thenReturn(selection);
+            panel.installEntityNavigation(workspace);
+            JTable table = findAll(panel, JTable.class).get(0);
+            table.setSize(1000, 300);
+            clickRow(table, 0, 1, MouseEvent.BUTTON1);
+            clickRow(table, 0, 2, MouseEvent.BUTTON3);
+            table.dispatchEvent(new MouseEvent(table, MouseEvent.MOUSE_CLICKED, 0, 0,
+                    5, table.getRowCount() * table.getRowHeight() + 5, 2, false, MouseEvent.BUTTON1));
+            table.dispatchEvent(new MouseEvent(table, MouseEvent.MOUSE_CLICKED, 0, 0,
+                    table.getWidth() + 5, 5, 2, false, MouseEvent.BUTTON1));
+            table.getTableHeader().setSize(1000, 24);
+            table.getTableHeader().dispatchEvent(new MouseEvent(table.getTableHeader(), MouseEvent.MOUSE_CLICKED,
+                    0, 0, 5, 5, 2, false, MouseEvent.BUTTON1));
+            verify(selection, never()).setSelectedEntity(any());
+            verify(workspace, never()).displayOWLEntity(any());
+        });
+    }
+
+    @Test
+    public void shouldNavigateUsingTheRefreshedReportData() throws Exception {
+        OWLClass replacement = OWLManager.getOWLDataFactory().getOWLClass(IRI.create("urn:replacement"));
+        SwingUtilities.invokeAndWait(() -> {
+            DeclarationCheckReportPanel panel = panel(DeclarationReportOutline.of(report(1, 0, 1)));
+            OWLWorkspace workspace = mock(OWLWorkspace.class);
+            OWLSelectionModel selection = mock(OWLSelectionModel.class);
+            when(workspace.getOWLSelectionModel()).thenReturn(selection);
+            panel.installEntityNavigation(workspace);
+            panel.setReport(rows(Collections.singletonList(missing(replacement, Optional.empty()))));
+            JTable table = findAll(panel, JTable.class).get(0);
+            table.setSize(1000, 300);
+            clickRow(table, 0, 2, MouseEvent.BUTTON1);
+            verify(selection).setSelectedEntity(replacement);
+            verify(workspace).displayOWLEntity(replacement);
+        });
+    }
+
+    @Test
+    public void shouldNotNavigateWhileTheResultsTableIsDisabled() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            DeclarationCheckReportPanel panel = panel(DeclarationReportOutline.of(report(1, 0, 1)));
+            OWLWorkspace workspace = mock(OWLWorkspace.class);
+            OWLSelectionModel selection = mock(OWLSelectionModel.class);
+            when(workspace.getOWLSelectionModel()).thenReturn(selection);
+            panel.installEntityNavigation(workspace);
+            JTable table = findAll(panel, JTable.class).get(0);
+            table.setSize(1000, 300);
+            table.setEnabled(false);
+            clickRow(table, 0, 2, MouseEvent.BUTTON1);
+            verify(selection, never()).setSelectedEntity(any());
+            verify(workspace, never()).displayOWLEntity(any());
+            table.setEnabled(true);
+            OWLEntity target = ((DeclarationCheckTableModel) table.getModel()).row(
+                    table.convertRowIndexToModel(0)).entity;
+            clickRow(table, 0, 2, MouseEvent.BUTTON1);
+            verify(selection).setSelectedEntity(target);
+            verify(workspace).displayOWLEntity(target);
+        });
+    }
+
+    private static void clickRow(JTable table, int viewRow, int count, int button) {
+        Rectangle cell = table.getCellRect(viewRow, 1, false);
+        table.dispatchEvent(new MouseEvent(table, MouseEvent.MOUSE_CLICKED, 0, 0,
+                cell.x + 1, cell.y + 1, count, false, button));
     }
 
     private static void assertBoldText(JTextPane pane, String text, boolean bold) {
