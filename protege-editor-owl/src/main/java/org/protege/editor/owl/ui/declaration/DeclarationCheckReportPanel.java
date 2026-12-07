@@ -124,13 +124,17 @@ public final class DeclarationCheckReportPanel extends JPanel {
             @Override
             public String getToolTipText(MouseEvent event) {
                 int viewRow = rowAtPoint(event.getPoint());
-                if (viewRow < 0) {
+                int viewColumn = columnAtPoint(event.getPoint());
+                if (viewRow < 0 || viewColumn < 0) {
+                    return null;
+                }
+                int column = convertColumnIndexToModel(viewColumn);
+                if (column != DeclarationCheckTableModel.ENTITY && column != DeclarationCheckTableModel.ACTION) {
                     return null;
                 }
                 DeclarationCheckTableModel.Row row = DeclarationCheckReportPanel.this.model.row(
                         convertRowIndexToModel(viewRow));
-                return columnAtPoint(event.getPoint()) == convertColumnIndexToView(DeclarationCheckTableModel.ENTITY)
-                        ? row.entityIri : row.detail;
+                return column == DeclarationCheckTableModel.ENTITY ? row.entityIri : row.detail;
             }
         };
         checkboxGestures = new DeclarationCheckboxGestures(table, model);
@@ -157,17 +161,8 @@ public final class DeclarationCheckReportPanel extends JPanel {
                     return null;
                 }
                 int column = table.convertColumnIndexToModel(viewColumn);
-                if (column == DeclarationCheckTableModel.CHECKED) {
-                    return "Check or clear all declaration issues. Drag checkboxes or Shift-click to check a range.";
-                }
-                if (column == DeclarationCheckTableModel.ISSUE) {
-                    return "Sort by issue type (Missing or Misplaced).";
-                }
                 if (column == DeclarationCheckTableModel.ENTITY) {
                     return "Sort by full entity IRI, then entity type (not by displayed label).";
-                }
-                if (column == DeclarationCheckTableModel.DESTINATION) {
-                    return "Sort by suggested ontology and version IRI; no unique suggestion stays last.";
                 }
                 return column == DeclarationCheckTableModel.ACTION ? "Sort Add or Move suggestions." : null;
             }

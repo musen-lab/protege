@@ -277,7 +277,7 @@ public class DeclarationCheckReportPanel_TestCase {
             assertEquals("Misplaced class declaration\nMove the declaration for "
                     + finding.getEntity().getIRI().getShortForm() + " to "
                     + longIri.substring(longIri.lastIndexOf('/') + 1) + ".", text);
-            Rectangle cell = table.getCellRect(0, DESTINATION, false);
+            Rectangle cell = table.getCellRect(0, ACTION, false);
             String tooltip = table.getToolTipText(new MouseEvent(table, MouseEvent.MOUSE_MOVED, 0, 0,
                     cell.x + 1, cell.y + 1, 0, false));
             assertTrue(tooltip.contains(longIri));
@@ -285,6 +285,35 @@ public class DeclarationCheckReportPanel_TestCase {
             Rectangle entityCell = table.getCellRect(0, ENTITY, false);
             assertEquals("urn:entity", table.getToolTipText(new MouseEvent(table, MouseEvent.MOUSE_MOVED, 0, 0,
                     entityCell.x + 1, entityCell.y + 1, 0, false)));
+        });
+    }
+
+    @Test
+    public void shouldSuppressCheckboxIssueAndDestinationTooltipsEvenAfterColumnReordering() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            DeclarationCheckReportPanel panel = panel(DeclarationReportOutline.of(report(1, 0, 1)));
+            JTable table = findAll(panel, JTable.class).get(0);
+            table.getTableHeader().setSize(table.getWidth(), 24);
+            for (int pass = 0; pass < 2; pass++) {
+                for (int column : new int[]{CHECKED, ISSUE, DESTINATION, ENTITY, ACTION}) {
+                    int view = table.convertColumnIndexToView(column);
+                    Rectangle cell = table.getCellRect(0, view, false);
+                    String body = table.getToolTipText(new MouseEvent(table, MouseEvent.MOUSE_MOVED, 0, 0,
+                            cell.x + 1, cell.y + 1, 0, false));
+                    Rectangle header = table.getTableHeader().getHeaderRect(view);
+                    String heading = table.getTableHeader().getToolTipText(new MouseEvent(table.getTableHeader(),
+                            MouseEvent.MOUSE_MOVED, 0, 0, header.x + 1, 5, 0, false));
+                    if (column == ENTITY || column == ACTION) {
+                        assertNotNull(body);
+                        assertNotNull(heading);
+                    } else {
+                        assertNull(body);
+                        assertNull(heading);
+                    }
+                }
+                table.moveColumn(table.convertColumnIndexToView(CHECKED), 4);
+                table.moveColumn(table.convertColumnIndexToView(DESTINATION), 0);
+            }
         });
     }
 
