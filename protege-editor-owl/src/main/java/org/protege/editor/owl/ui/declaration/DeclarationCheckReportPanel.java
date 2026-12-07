@@ -42,6 +42,8 @@ public final class DeclarationCheckReportPanel extends JPanel {
     };
     private final JTable table;
     private DeclarationResolutionActions resolutionActions;
+    private boolean synchronizingChecks;
+    private boolean sortingRows;
 
     private DeclarationCheckReportPanel(OWLEditorKit owlEditorKit,
                                         DeclarationCheckTableModel.ReportData report) {
@@ -70,8 +72,27 @@ public final class DeclarationCheckReportPanel extends JPanel {
         table = new JTable(model) {
             @Override
             public void sorterChanged(RowSorterEvent event) {
-                super.sorterChanged(event);
+                sortingRows = true;
+                try {
+                    super.sorterChanged(event);
+                } finally {
+                    sortingRows = false;
+                }
+                if (table != null && model.getCheckedRowCount() > 0) {
+                    synchronizeCheckedSelection();
+                }
                 updateDetails();
+            }
+
+            @Override
+            public void changeSelection(int row, int column, boolean toggle, boolean extend) {
+                if (!synchronizingChecks && !sortingRows && model.getCheckedRowCount() > 0) {
+                    if (column >= 0 && convertColumnIndexToModel(column) == DeclarationCheckTableModel.CHECKED) {
+                        return;
+                    }
+                    model.setAllChecked(false);
+                }
+                super.changeSelection(row, column, false, false);
             }
 
             @Override
@@ -86,7 +107,7 @@ public final class DeclarationCheckReportPanel extends JPanel {
                         ? row.entityIri : row.detail;
             }
         };
-        table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setRowSorter(new DeclarationCheckTableModel.Sorter(model) {
             @Override
             public void toggleSortOrder(int column) {
@@ -109,6 +130,9 @@ public final class DeclarationCheckReportPanel extends JPanel {
                     return null;
                 }
                 int column = table.convertColumnIndexToModel(viewColumn);
+                if (column == DeclarationCheckTableModel.CHECKED) {
+                    return "Check or clear all declaration issues.";
+                }
                 if (column == DeclarationCheckTableModel.ISSUE) {
                     return "Sort by issue type (Missing or Misplaced).";
                 }
@@ -121,12 +145,69 @@ public final class DeclarationCheckReportPanel extends JPanel {
                 return column == DeclarationCheckTableModel.ACTION ? "Sort Add or Move suggestions." : null;
             }
         });
-        int[] widths = {95, 220, 65, 400};
+        int[] widths = {36, 95, 220, 65, 400};
         for (int i = 0; i < widths.length; i++) {
             table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         }
+        table.getColumnModel().getColumn(DeclarationCheckTableModel.CHECKED).setMinWidth(28);
+        table.getColumnModel().getColumn(DeclarationCheckTableModel.CHECKED).setMaxWidth(40);
+        JCheckBox checkAll = new JCheckBox();
+        checkAll.setHorizontalAlignment(SwingConstants.CENTER);
+        checkAll.setOpaque(false);
+        checkAll.setContentAreaFilled(false);
+        checkAll.setBorderPainted(false);
+        checkAll.getAccessibleContext().setAccessibleName("Check all declaration issues");
+        CellRendererPane headerPainter = new CellRendererPane();
+        JPanel checkHeader = new JPanel(new BorderLayout()) {
+            @Override
+            protected void paintComponent(Graphics graphics) {
+                Component background = table.getTableHeader().getDefaultRenderer().getTableCellRendererComponent(
+                        table, "", false, false, -1,
+                        table.convertColumnIndexToView(DeclarationCheckTableModel.CHECKED));
+                headerPainter.paintComponent(graphics, background, this, 0, 0, getWidth(), getHeight(), true);
+            }
+        };
+        // Native header renderers use their parent's color/opacity to preserve themed painting.
+        checkHeader.setOpaque(true);
+        checkHeader.add(checkAll, BorderLayout.CENTER);
+        checkHeader.add(headerPainter, BorderLayout.SOUTH);
+        checkHeader.getAccessibleContext().setAccessibleName("Check all declaration issues");
+        table.getColumnModel().getColumn(DeclarationCheckTableModel.CHECKED).setHeaderRenderer(
+                (view, value, selected, focused, row, column) -> {
+                    boolean all = model.getRowCount() > 0 && model.getCheckedRowCount() == model.getRowCount();
+                    checkAll.setSelected(all);
+                    checkAll.putClientProperty("JButton.selectedState",
+                            model.getCheckedRowCount() > 0 && !all ? "indeterminate" : null);
+                    checkAll.setEnabled(table.isEnabled() && table.getTableHeader().isEnabled()
+                            && model.getRowCount() > 0);
+                    checkAll.setBackground(table.getTableHeader().getBackground());
+                    checkHeader.setBackground(table.getTableHeader().getBackground());
+                    return checkHeader;
+                });
+        table.getTableHeader().addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent event) {
+                int column = table.getTableHeader().columnAtPoint(event.getPoint());
+                if (SwingUtilities.isLeftMouseButton(event) && event.getClickCount() == 1
+                        && table.isEnabled() && table.getTableHeader().isEnabled() && column >= 0
+                        && table.convertColumnIndexToModel(column) == DeclarationCheckTableModel.CHECKED) {
+                    if (table.isEditing()) {
+                        table.getCellEditor().stopCellEditing();
+                    }
+                    model.setAllChecked(model.getCheckedRowCount() != model.getRowCount());
+                }
+            }
+        });
+        model.addTableModelListener(event -> {
+            synchronizeCheckedSelection();
+            table.getTableHeader().repaint();
+        });
         table.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) {
+                if (!synchronizingChecks && !sortingRows && model.getCheckedRowCount() > 0
+                        && !selectionMatchesChecks()) {
+                    synchronizeCheckedSelection();
+                }
                 updateDetails();
             }
         });
@@ -139,6 +220,51 @@ public final class DeclarationCheckReportPanel extends JPanel {
         results.add(ComponentFactory.createScrollPane(details), BorderLayout.SOUTH);
         add(results, BorderLayout.CENTER);
         setReport(report);
+    }
+
+    private boolean selectionMatchesChecks() {
+        if (table.getSelectedRowCount() != model.getCheckedRowCount()) {
+            return false;
+        }
+        for (int viewRow : table.getSelectedRows()) {
+            if (!model.isChecked(table.convertRowIndexToModel(viewRow))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Checked model rows own multi-selection; an unchecked report uses ordinary single selection. */
+    private void synchronizeCheckedSelection() {
+        synchronizingChecks = true;
+        ListSelectionModel selection = table.getSelectionModel();
+        selection.setValueIsAdjusting(true);
+        try {
+            table.clearSelection();
+            table.setSelectionMode(model.getCheckedRowCount() > 0
+                    ? ListSelectionModel.MULTIPLE_INTERVAL_SELECTION : ListSelectionModel.SINGLE_SELECTION);
+            int start = -1;
+            for (int viewRow = 0; viewRow < table.getRowCount(); viewRow++) {
+                boolean checked = model.isChecked(table.convertRowIndexToModel(viewRow));
+                if (checked && start < 0) {
+                    start = viewRow;
+                } else if (!checked && start >= 0) {
+                    selection.addSelectionInterval(start, viewRow - 1);
+                    start = -1;
+                }
+            }
+            if (start >= 0) {
+                selection.addSelectionInterval(start, table.getRowCount() - 1);
+            }
+            if (model.getCheckedRowCount() == 0) {
+                selection.setAnchorSelectionIndex(-1);
+                selection.setLeadSelectionIndex(-1);
+            }
+        } finally {
+            selection.setValueIsAdjusting(false);
+            synchronizingChecks = false;
+        }
+        updateDetails();
     }
 
     void setReport(DeclarationCheckTableModel.ReportData report) {
@@ -222,7 +348,9 @@ public final class DeclarationCheckReportPanel extends JPanel {
                     return;
                 }
                 int viewRow = table.rowAtPoint(event.getPoint());
-                if (viewRow < 0 || table.columnAtPoint(event.getPoint()) < 0) {
+                int viewColumn = table.columnAtPoint(event.getPoint());
+                if (viewRow < 0 || viewColumn < 0
+                        || table.convertColumnIndexToModel(viewColumn) == DeclarationCheckTableModel.CHECKED) {
                     return;
                 }
                 OWLEntity entity = model.row(table.convertRowIndexToModel(viewRow)).entity;
@@ -241,7 +369,17 @@ public final class DeclarationCheckReportPanel extends JPanel {
     /** Owns the report's lifetime independently of the action that opened it. */
     JDialog createDialog(Component parent) {
         Window owner = parent instanceof Window ? (Window) parent : SwingUtilities.getWindowAncestor(parent);
-        JOptionPane pane = new JOptionPane(this, JOptionPane.PLAIN_MESSAGE, JOptionPane.DEFAULT_OPTION);
+        JButton close = new JButton("Close");
+        JPanel closeGroup = new JPanel(new FlowLayout(FlowLayout.TRAILING));
+        closeGroup.add(close);
+        JPanel footer = new JPanel(new BorderLayout());
+        if (resolutionActions != null) {
+            footer.add(resolutionActions.getToolbar(), BorderLayout.CENTER);
+        }
+        footer.add(closeGroup, BorderLayout.EAST);
+        add(footer, BorderLayout.SOUTH);
+        JOptionPane pane = new JOptionPane(this, JOptionPane.PLAIN_MESSAGE, JOptionPane.DEFAULT_OPTION,
+                null, new Object[0], null);
         JDialog dialog = new JDialog(owner, TITLE, Dialog.ModalityType.MODELESS) {
             @Override
             public void dispose() {
@@ -249,6 +387,7 @@ public final class DeclarationCheckReportPanel extends JPanel {
                 super.dispose();
             }
         };
+        close.addActionListener(event -> dialog.dispose());
         dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         dialog.setContentPane(pane);
         dialog.setResizable(true);

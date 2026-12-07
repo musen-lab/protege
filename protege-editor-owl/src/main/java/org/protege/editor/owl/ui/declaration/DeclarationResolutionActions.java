@@ -76,16 +76,13 @@ final class DeclarationResolutionActions {
     private final DeclarationCheckTableModel tableModel;
     private final Consumer<DeclarationCheckTableModel.ReportData> display;
     private final Interaction interaction;
-    private final JButton selected = new JButton("Resolve selected…");
-    private final JButton acceptSelected = new JButton("Accept and resolve selected");
-    private final JButton all = new JButton("Resolve all…");
-    private final JButton acceptAll = new JButton("Accept and resolve all");
-    private final JButton refresh = new JButton("Refresh");
+    private final JButton selected = new JButton("Choose destinations…");
+    private final JButton acceptSelected = new JButton("Use suggested fixes…");
+    private final JButton refresh = new JButton("Rerun check");
     private final JLabel progress = new JLabel();
     private final JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEADING));
     private final AtomicLong revision = new AtomicLong();
     private final OWLOntologyChangeListener changeListener = changes -> revision.incrementAndGet();
-    private boolean hasFindings;
     private boolean disposed;
     private SwingWorker<?, ?> worker;
 
@@ -99,23 +96,16 @@ final class DeclarationResolutionActions {
         this.display = display;
         this.interaction = interaction;
         ontologyManager.addOntologyChangeListener(changeListener);
-        selected.setToolTipText("Resolve the selected findings; use Ctrl/Command or Shift to select multiple rows.");
-        acceptSelected.setToolTipText("Use the selected findings' suggested ontology locations and go straight to the repair preview.");
-        all.setToolTipText("Preview repairs for all findings in this report.");
-        acceptAll.setToolTipText("Use all suggested ontology locations and go straight to the repair preview.");
-        selected.addActionListener(event -> resolve(false, false));
-        acceptSelected.addActionListener(event -> resolve(false, true));
-        all.addActionListener(event -> resolve(true, false));
-        acceptAll.addActionListener(event -> resolve(true, true));
+        selected.setToolTipText("Choose destinations for checked issues, or the highlighted issue if none are checked.");
+        acceptSelected.setToolTipText("Preview the suggested fixes for checked issues, or the highlighted issue if none are checked.");
+        selected.addActionListener(event -> resolve(false));
+        acceptSelected.addActionListener(event -> resolve(true));
         refresh.addActionListener(event -> refresh());
-        toolbar.add(selected);
-        toolbar.add(all);
         toolbar.add(acceptSelected);
-        toolbar.add(acceptAll);
+        toolbar.add(selected);
         toolbar.add(refresh);
         toolbar.add(progress);
         table.getSelectionModel().addListSelectionListener(event -> updateEnabled());
-        hasFindings = tableModel.getRowCount() > 0;
         updateEnabled();
     }
 
@@ -139,25 +129,24 @@ final class DeclarationResolutionActions {
         updateEnabled();
     }
 
-    private List<Object> selectFindings(boolean everyRow) {
+    private List<Object> selectFindings() {
         List<Object> findings = new ArrayList<>();
-        if (everyRow) {
-            for (int modelRow = 0; modelRow < tableModel.getRowCount(); modelRow++) {
-                findings.add(tableModel.row(modelRow).finding);
+        if (tableModel.getCheckedRowCount() > 0) {
+            for (int row = 0; row < tableModel.getRowCount(); row++) {
+                if (tableModel.isChecked(row)) {
+                    findings.add(tableModel.row(row).finding);
+                }
             }
-        } else {
-            for (int viewRow : table.getSelectedRows()) {
-                findings.add(tableModel.row(table.convertRowIndexToModel(viewRow)).finding);
-            }
+        } else if (table.getSelectedRow() >= 0) {
+            findings.add(tableModel.row(table.convertRowIndexToModel(table.getSelectedRow())).finding);
         }
         return findings;
     }
 
     private void updateEnabled() {
-        selected.setEnabled(!disposed && !isBusy() && !table.getSelectionModel().isSelectionEmpty());
+        selected.setEnabled(!disposed && !isBusy()
+                && (tableModel.getCheckedRowCount() > 0 || !table.getSelectionModel().isSelectionEmpty()));
         acceptSelected.setEnabled(selected.isEnabled());
-        all.setEnabled(!disposed && !isBusy() && hasFindings);
-        acceptAll.setEnabled(!disposed && !isBusy() && hasFindings);
         refresh.setEnabled(!disposed && !isBusy());
         table.setEnabled(!disposed && !isBusy());
         table.getTableHeader().setEnabled(!disposed && !isBusy());
@@ -178,7 +167,7 @@ final class DeclarationResolutionActions {
         }
     }
 
-    private void resolve(boolean everyRow, boolean acceptSuggestions) {
+    private void resolve(boolean acceptSuggestions) {
         if (isBusy() || disposed) {
             return;
         }
@@ -186,7 +175,7 @@ final class DeclarationResolutionActions {
             requireCurrentRoot();
             List<MissingDeclarationFinding> missing = new ArrayList<>();
             List<MisplacedDeclarationFinding> misplaced = new ArrayList<>();
-            for (Object finding : selectFindings(everyRow)) {
+            for (Object finding : selectFindings()) {
                 if (finding instanceof MissingDeclarationFinding) {
                     missing.add((MissingDeclarationFinding) finding);
                 } else if (finding instanceof MisplacedDeclarationFinding) {
@@ -232,13 +221,13 @@ final class DeclarationResolutionActions {
                                                       Map<OWLOntologyID, OWLOntology> editable) {
         if (suggestion == null || !suggestion.isPresent()) {
             throw new IllegalStateException("No unique suggested ontology for " + entity.getIRI()
-                    + ". Use Resolve selected… or Resolve all… to choose its destination. No repairs were applied.");
+                    + ". Use \"Choose destinations…\" to select a destination. No repairs were applied.");
         }
         OWLOntology target = editable.get(suggestion.get());
         if (target == null) {
             throw new IllegalStateException("The suggested ontology for " + entity.getIRI()
                     + " is not editable or is no longer in the import closure. "
-                    + "Use Resolve selected… or Resolve all… to choose its destination. No repairs were applied.");
+                    + "Use \"Choose destinations…\" to select a destination. No repairs were applied.");
         }
         return target;
     }
@@ -343,7 +332,6 @@ final class DeclarationResolutionActions {
                 rows -> {
                     requireRevision(expected);
                     display.accept(rows);
-                    hasFindings = !rows.rows.isEmpty();
                     table.clearSelection();
                 }, "Refreshing report…");
     }

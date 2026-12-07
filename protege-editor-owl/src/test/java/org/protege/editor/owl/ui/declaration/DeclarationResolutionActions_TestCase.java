@@ -22,6 +22,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.*;
+import static org.protege.editor.owl.ui.declaration.DeclarationCheckTableModel.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.*;
@@ -85,15 +86,14 @@ public class DeclarationResolutionActions_TestCase {
     @Test
     public void shouldEnableSelectedOnlyForFindingsAndAllForAnyFindings() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            assertFalse(button("Resolve selected…").isEnabled());
-            assertFalse(button("Accept and resolve selected").isEnabled());
-            assertTrue(button("Resolve all…").isEnabled());
+            assertFalse(button("Choose destinations…").isEnabled());
+            assertFalse(button("Use suggested fixes…").isEnabled());
             assertEquals(2, table.getRowCount()); // Counts/messages are not selectable findings.
             table.setRowSelectionInterval(0, 0);
-            assertTrue(button("Resolve selected…").isEnabled());
-            assertTrue(button("Accept and resolve selected").isEnabled());
+            assertTrue(button("Choose destinations…").isEnabled());
+            assertTrue(button("Use suggested fixes…").isEnabled());
             table.clearSelection();
-            assertFalse(button("Accept and resolve selected").isEnabled());
+            assertFalse(button("Use suggested fixes…").isEnabled());
         });
     }
 
@@ -120,23 +120,21 @@ public class DeclarationResolutionActions_TestCase {
     @Test
     public void shouldResolveAllAsOneUndoableBatchAndDisableCleanReport() throws Exception {
         prompts.duringConfirmation = () -> assertTrue(batches.isEmpty());
-        click("Resolve all…");
+        resolveAll();
         assertEquals(1, batches.size());
         assertEquals(3, batches.get(0).size());
         assertEquals(2, prompts.preview.getFindingCount());
         assertTrue(DeclarationChecker.forcingAllChecks().check(root).isEmpty());
         SwingUtilities.invokeAndWait(() -> {
-            assertFalse(button("Resolve all…").isEnabled());
-            assertFalse(button("Accept and resolve all").isEnabled());
-            assertFalse(button("Resolve selected…").isEnabled());
-            assertFalse(button("Accept and resolve selected").isEnabled());
+            assertFalse(button("Choose destinations…").isEnabled());
+            assertFalse(button("Use suggested fixes…").isEnabled());
         });
     }
 
     @Test
     public void shouldNotApplyAnythingWhenDestinationChoiceIsCancelled() throws Exception {
         prompts.target = null;
-        click("Resolve all…");
+        resolveAll();
         assertNull(prompts.preview);
         assertTrue(batches.isEmpty());
         assertEquals(0, refreshes.get());
@@ -145,7 +143,7 @@ public class DeclarationResolutionActions_TestCase {
     @Test
     public void shouldNotApplyAnythingWhenPreviewIsCancelled() throws Exception {
         prompts.approve = false;
-        click("Resolve all…");
+        resolveAll();
         assertNotNull(prompts.preview);
         assertTrue(batches.isEmpty());
         assertEquals(0, refreshes.get());
@@ -157,7 +155,7 @@ public class DeclarationResolutionActions_TestCase {
         clickSelected(0);
         assertTrue(batches.isEmpty());
         assertEquals(1, prompts.errors.size());
-        click("Refresh");
+        click("Rerun check");
         assertEquals(1, refreshes.get());
         assertEquals(1, table.getRowCount());
         assertEquals(misplaced, ((DeclarationCheckTableModel) table.getModel()).row(0).entity);
@@ -166,7 +164,7 @@ public class DeclarationResolutionActions_TestCase {
     @Test
     public void shouldRefuseRepairsIfTheUserSwitchesOntologiesWhileTheReportIsOpen() throws Exception {
         when(model.getActiveOntology()).thenReturn(owner);
-        click("Resolve all…");
+        resolveAll();
         assertTrue(batches.isEmpty());
         assertNull(prompts.preview);
         assertEquals(0, prompts.choices);
@@ -177,7 +175,7 @@ public class DeclarationResolutionActions_TestCase {
     @Test
     public void shouldRefuseRepairsIfTheReportedOntologyIsClosed() throws Exception {
         ontologies.removeOntology(root);
-        click("Resolve all…");
+        resolveAll();
         assertTrue(batches.isEmpty());
         assertNull(prompts.preview);
         assertEquals(0, prompts.choices);
@@ -188,7 +186,7 @@ public class DeclarationResolutionActions_TestCase {
     @Test
     public void shouldRefuseWhenActiveOntologyChangesDuringConfirmation() throws Exception {
         prompts.duringConfirmation = () -> when(model.getActiveOntology()).thenReturn(owner);
-        click("Resolve all…");
+        resolveAll();
         assertTrue(batches.isEmpty());
         assertEquals(1, prompts.errors.size());
     }
@@ -196,7 +194,7 @@ public class DeclarationResolutionActions_TestCase {
     @Test
     public void shouldRefuseWhenSourceBecomesReadOnlyDuringConfirmation() throws Exception {
         prompts.duringConfirmation = () -> when(model.isMutable(root)).thenReturn(false);
-        click("Resolve all…");
+        resolveAll();
         assertTrue(batches.isEmpty());
         assertEquals(1, prompts.errors.size());
         assertFalse(root.getDeclarationAxioms(misplaced).isEmpty());
@@ -218,7 +216,7 @@ public class DeclarationResolutionActions_TestCase {
     @Test
     public void shouldReportApplyFailureWithoutClaimingNoEditsWereMade() throws Exception {
         doThrow(new IllegalStateException("application failed")).when(model).applyChanges(anyList());
-        click("Resolve all…");
+        resolveAll();
         assertEquals(1, prompts.errors.size());
         assertTrue(prompts.errors.get(0).contains("Some edits may have been applied"));
     }
@@ -246,18 +244,18 @@ public class DeclarationResolutionActions_TestCase {
             actions = new DeclarationResolutionActions(model, slowRoot, table,
                     panel::setReport, prompts);
             table.setRowSelectionInterval(0, 0);
-            button("Resolve all…").doClick();
+            button("Choose destinations…").doClick();
         });
         try {
             assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
             SwingUtilities.invokeAndWait(() -> {
                 assertTrue(actions.isBusy());
-                assertFalse(button("Resolve all…").isEnabled());
-                assertFalse(button("Accept and resolve all").isEnabled());
-                assertFalse(button("Accept and resolve selected").isEnabled());
+                assertFalse(button("Choose destinations…").isEnabled());
+                assertFalse(button("Use suggested fixes…").isEnabled());
+                assertFalse(button("Rerun check").isEnabled());
                 assertFalse(table.isEnabled());
                 List<? extends RowSorter.SortKey> keys = table.getRowSorter().getSortKeys();
-                table.getRowSorter().toggleSortOrder(3);
+                table.getRowSorter().toggleSortOrder(DESTINATION);
                 assertEquals(keys, table.getRowSorter().getSortKeys());
             });
         } finally {
@@ -270,7 +268,7 @@ public class DeclarationResolutionActions_TestCase {
     @Test
     public void shouldNotApplyAfterTheReportClosesDuringPreview() throws Exception {
         prompts.duringConfirmation = () -> actions.dispose();
-        click("Resolve all…");
+        resolveAll();
         assertTrue(batches.isEmpty());
         assertTrue(prompts.errors.isEmpty());
     }
@@ -281,8 +279,8 @@ public class DeclarationResolutionActions_TestCase {
         ontologies.addAxiom(owner, factory.getOWLSubClassOfAxiom(another, factory.getOWLThing()));
         prompts.chosenTargets.put(missing, root);
         prompts.chosenTargets.put(another, owner);
-        click("Refresh");
-        click("Resolve all…");
+        click("Rerun check");
+        resolveAll();
         assertEquals(2, prompts.choices);
         assertEquals(Optional.of(root.getOntologyID()), prompts.suggestions.get(missing));
         assertEquals(Optional.of(owner.getOntologyID()), prompts.suggestions.get(another));
@@ -297,8 +295,8 @@ public class DeclarationResolutionActions_TestCase {
         OWLClass another = factory.getOWLClass(IRI.create("http://example.org/Another"));
         ontologies.addAxiom(owner, factory.getOWLSubClassOfAxiom(another, factory.getOWLThing()));
         prompts.cancelOnChoice = 2;
-        click("Refresh");
-        click("Resolve all…");
+        click("Rerun check");
+        resolveAll();
         assertEquals(2, prompts.choices);
         assertTrue(batches.isEmpty());
         assertNull(prompts.preview);
@@ -309,7 +307,7 @@ public class DeclarationResolutionActions_TestCase {
     @Test
     public void shouldSkipAMissingFindingAndContinueWithMisplacedRepairs() throws Exception {
         prompts.skipped.add(missing);
-        click("Resolve all…");
+        resolveAll();
         assertEquals(1, prompts.choices);
         assertEquals(1, prompts.misplacedChoices);
         assertEquals(1, prompts.preview.getFindingCount());
@@ -329,7 +327,7 @@ public class DeclarationResolutionActions_TestCase {
     @Test
     public void shouldKeepEarlierMissingChoicesWhenAMisplacedFindingIsSkipped() throws Exception {
         prompts.skipped.add(misplaced);
-        click("Resolve all…");
+        resolveAll();
         assertEquals(Collections.singletonMap(missing, owner), prompts.preview.getDestinations());
         assertEquals(1, prompts.preview.getFindingCount());
         assertEquals(1, batches.size());
@@ -351,9 +349,9 @@ public class DeclarationResolutionActions_TestCase {
         prompts.skipped.add(missing);
         prompts.chosenTargets.put(first, root);
         prompts.chosenTargets.put(last, owner);
-        click("Refresh");
+        click("Rerun check");
         prompts.duringConfirmation = () -> assertTrue(batches.isEmpty());
-        click("Resolve all…");
+        resolveAll();
         assertEquals(3, prompts.choices);
         assertEquals(1, prompts.misplacedChoices);
         assertEquals(3, prompts.preview.getFindingCount());
@@ -376,8 +374,8 @@ public class DeclarationResolutionActions_TestCase {
         ontologies.addAxiom(root, factory.getOWLDeclarationAxiom(first));
         ontologies.addAxiom(root, factory.getOWLDeclarationAxiom(last));
         prompts.skipped.add(misplaced);
-        click("Refresh");
-        click("Resolve all…");
+        click("Rerun check");
+        resolveAll();
         assertEquals(1, prompts.choices);
         assertEquals(3, prompts.misplacedChoices);
         assertEquals(3, prompts.preview.getFindingCount());
@@ -397,7 +395,7 @@ public class DeclarationResolutionActions_TestCase {
         prompts.skipped.add(missing);
         prompts.skipped.add(misplaced);
         selectRows(0, 1);
-        click("Resolve selected…");
+        click("Choose destinations…");
         assertEquals(1, prompts.choices);
         assertEquals(1, prompts.misplacedChoices);
         assertNull(prompts.preview);
@@ -407,7 +405,7 @@ public class DeclarationResolutionActions_TestCase {
         SwingUtilities.invokeAndWait(() -> {
             assertEquals(2, table.getRowCount());
             assertEquals(2, table.getSelectedRowCount());
-            assertTrue(button("Resolve selected…").isEnabled());
+            assertTrue(button("Choose destinations…").isEnabled());
         });
     }
 
@@ -419,18 +417,17 @@ public class DeclarationResolutionActions_TestCase {
         ontologies.addAxiom(root, factory.getOWLClassAssertionAxiom(clazz, individual));
         prompts.skipped.add(clazz);
         prompts.chosenTargets.put(individual, root);
-        click("Refresh");
+        click("Rerun check");
         SwingUtilities.invokeAndWait(() -> {
             DeclarationCheckTableModel report = (DeclarationCheckTableModel) table.getModel();
             for (int row = 0; row < report.getRowCount(); row++) {
                 if (report.row(row).entity.equals(clazz) || report.row(row).entity.equals(individual)) {
-                    int view = table.convertRowIndexToView(row);
-                    table.addRowSelectionInterval(view, view);
+                    report.setValueAt(true, row, CHECKED);
                 }
             }
-            table.getRowSorter().toggleSortOrder(1);
+            table.getRowSorter().toggleSortOrder(ENTITY);
         });
-        click("Resolve selected…");
+        click("Choose destinations…");
         assertEquals(2, prompts.choices);
         assertEquals(0, prompts.misplacedChoices);
         assertEquals(1, prompts.preview.getFindingCount());
@@ -448,7 +445,7 @@ public class DeclarationResolutionActions_TestCase {
     public void shouldStillAllowCancellingTheFinalPreviewAfterSkipping() throws Exception {
         prompts.skipped.add(missing);
         prompts.approve = false;
-        click("Resolve all…");
+        resolveAll();
         assertNotNull(prompts.preview);
         assertEquals(1, prompts.preview.getFindingCount());
         assertTrue(batches.isEmpty());
@@ -460,7 +457,7 @@ public class DeclarationResolutionActions_TestCase {
     public void shouldRejectOntologyChangesWhileSkippingWithoutApplyingEarlierChoices() throws Exception {
         prompts.skipped.add(misplaced);
         prompts.duringMisplacedChoice = () -> ontologies.addAxiom(root, factory.getOWLDeclarationAxiom(missing));
-        click("Resolve all…");
+        resolveAll();
         assertTrue(batches.isEmpty());
         assertNull(prompts.preview);
         assertEquals(1, prompts.errors.size());
@@ -476,8 +473,8 @@ public class DeclarationResolutionActions_TestCase {
         ontologies.addAxiom(root, factory.getOWLSubClassOfAxiom(last, factory.getOWLThing()));
         prompts.skipped.add(first);
         prompts.cancelOnChoice = 3;
-        click("Refresh");
-        click("Resolve all…");
+        click("Rerun check");
+        resolveAll();
         assertEquals(3, prompts.choices);
         assertEquals(0, prompts.misplacedChoices);
         assertNull(prompts.preview);
@@ -489,7 +486,7 @@ public class DeclarationResolutionActions_TestCase {
     @Test
     public void shouldRejectOntologyChangesDuringIndividualDestinationChoice() throws Exception {
         prompts.duringChoice = () -> ontologies.addAxiom(root, factory.getOWLDeclarationAxiom(missing));
-        click("Resolve all…");
+        resolveAll();
         assertTrue(batches.isEmpty());
         assertNull(prompts.preview);
         assertEquals(1, prompts.errors.size());
@@ -503,8 +500,8 @@ public class DeclarationResolutionActions_TestCase {
         OWLClass ambiguous = factory.getOWLClass(IRI.create("http://example.org/Ambiguous"));
         ontologies.addAxiom(owner, factory.getOWLSubClassOfAxiom(ambiguous, factory.getOWLThing()));
         ontologies.addAxiom(sibling, factory.getOWLSubClassOfAxiom(ambiguous, factory.getOWLThing()));
-        click("Refresh");
-        click("Resolve all…");
+        click("Rerun check");
+        resolveAll();
         assertEquals(Optional.of(root.getOntologyID()), prompts.suggestions.get(ambiguous));
         assertEquals(2, prompts.choices);
         assertEquals(1, batches.size());
@@ -521,8 +518,8 @@ public class DeclarationResolutionActions_TestCase {
         OWLClass another = factory.getOWLClass(IRI.create("http://example.org/owner#Another"));
         ontologies.addAxiom(root, factory.getOWLDeclarationAxiom(another));
         prompts.chosenTargets.put(another, alternative);
-        click("Refresh");
-        click("Resolve all…");
+        click("Rerun check");
+        resolveAll();
         assertEquals(2, prompts.misplacedChoices);
         assertEquals(Optional.of(owner.getOntologyID()), prompts.suggestions.get(another));
         assertEquals(Optional.of(owner.getOntologyID()), prompts.suggestions.get(misplaced));
@@ -536,7 +533,7 @@ public class DeclarationResolutionActions_TestCase {
     @Test
     public void shouldApplyNoRepairsWhenAMisplacedDestinationIsCancelled() throws Exception {
         prompts.cancelOnMisplacedChoice = 1;
-        click("Resolve all…");
+        resolveAll();
         assertEquals(1, prompts.choices);
         assertEquals(1, prompts.misplacedChoices);
         assertTrue(batches.isEmpty());
@@ -548,7 +545,7 @@ public class DeclarationResolutionActions_TestCase {
     @Test
     public void shouldRejectChangesDuringTheMisplacedDestinationPrompt() throws Exception {
         prompts.duringMisplacedChoice = () -> ontologies.addAxiom(owner, factory.getOWLDeclarationAxiom(misplaced));
-        click("Resolve all…");
+        resolveAll();
         assertTrue(batches.isEmpty());
         assertNull(prompts.preview);
         assertEquals(1, prompts.errors.size());
@@ -558,12 +555,11 @@ public class DeclarationResolutionActions_TestCase {
     public void shouldOrderResolutionActionsAsRequested() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             java.awt.Component[] controls = actions.getToolbar().getComponents();
-            assertEquals("Resolve selected…", ((JButton) controls[0]).getText());
-            assertEquals("Resolve all…", ((JButton) controls[1]).getText());
-            assertEquals("Accept and resolve selected", ((JButton) controls[2]).getText());
-            assertEquals("Accept and resolve all", ((JButton) controls[3]).getText());
-            assertEquals("Refresh", ((JButton) controls[4]).getText());
-            assertTrue(button("Accept and resolve all").isEnabled());
+            assertEquals("Use suggested fixes…", ((JButton) controls[0]).getText());
+            assertEquals("Choose destinations…", ((JButton) controls[1]).getText());
+            assertEquals("Rerun check", ((JButton) controls[2]).getText());
+            assertEquals(3, java.util.Arrays.stream(controls).filter(JButton.class::isInstance).count());
+            assertFalse(button("Use suggested fixes…").isEnabled());
         });
     }
 
@@ -571,7 +567,7 @@ public class DeclarationResolutionActions_TestCase {
     public void shouldKeepEveryResolutionButtonVisibleAtTheReportPreferredSize() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             panel.add(actions.getToolbar(), java.awt.BorderLayout.SOUTH);
-            java.awt.Font originalFont = button("Refresh").getFont();
+            java.awt.Font originalFont = button("Rerun check").getFont();
             for (float size : new float[]{originalFont.getSize2D(), 24f}) {
                 for (java.awt.Component control : actions.getToolbar().getComponents()) {
                     if (control instanceof JButton) {
@@ -583,7 +579,7 @@ public class DeclarationResolutionActions_TestCase {
                 panel.setSize(panel.getPreferredSize());
                 panel.doLayout();
                 actions.getToolbar().doLayout();
-                int firstRow = button("Resolve selected…").getY();
+                int firstRow = button("Choose destinations…").getY();
                 for (java.awt.Component control : actions.getToolbar().getComponents()) {
                     if (control instanceof JButton) {
                         assertEquals("Button wrapped out of the toolbar: " + ((JButton) control).getText(),
@@ -599,9 +595,9 @@ public class DeclarationResolutionActions_TestCase {
     @Test
     public void shouldAcceptOnlyTheSortedSelectedMissingSuggestionAfterConfirmation() throws Exception {
         prompts.approve = false;
-        SwingUtilities.invokeAndWait(() -> table.getRowSorter().toggleSortOrder(0));
+        SwingUtilities.invokeAndWait(() -> table.getRowSorter().toggleSortOrder(ISSUE));
         selectRows(0);
-        click("Accept and resolve selected");
+        click("Use suggested fixes…");
         assertEquals(0, prompts.choices);
         assertEquals(0, prompts.misplacedChoices);
         assertEquals(1, prompts.preview.getFindingCount());
@@ -609,7 +605,7 @@ public class DeclarationResolutionActions_TestCase {
         assertTrue(batches.isEmpty());
         assertEquals(0, refreshes.get());
         prompts.approve = true;
-        click("Accept and resolve selected");
+        click("Use suggested fixes…");
         assertEquals(1, batches.size());
         assertEquals(1, batches.get(0).size());
         assertTrue(root.containsAxiom(factory.getOWLDeclarationAxiom(missing)));
@@ -618,14 +614,14 @@ public class DeclarationResolutionActions_TestCase {
         assertTrue(owner.getDeclarationAxioms(misplaced).isEmpty());
         assertEquals(1, refreshes.get());
         assertTrue(prompts.errors.toString(), prompts.errors.isEmpty());
-        SwingUtilities.invokeAndWait(() -> assertFalse(button("Accept and resolve selected").isEnabled()));
+        SwingUtilities.invokeAndWait(() -> assertFalse(button("Use suggested fixes…").isEnabled()));
     }
 
     @Test
     public void shouldAcceptOnlyTheSelectedMisplacedSuggestionWithoutDestinationPrompts() throws Exception {
         selectRows(1);
         prompts.duringConfirmation = () -> assertTrue(batches.isEmpty());
-        click("Accept and resolve selected");
+        click("Use suggested fixes…");
         assertEquals(0, prompts.choices);
         assertEquals(0, prompts.misplacedChoices);
         assertEquals(Collections.singletonMap(misplaced, owner), prompts.preview.getDestinations());
@@ -644,30 +640,29 @@ public class DeclarationResolutionActions_TestCase {
         OWLNamedIndividual individual = factory.getOWLNamedIndividual(twinIri);
         ontologies.addAxiom(root, factory.getOWLClassAssertionAxiom(clazz, individual));
         ontologies.addAxiom(owner, factory.getOWLSubClassOfAxiom(clazz, factory.getOWLThing()));
-        click("Refresh");
+        click("Rerun check");
         SwingUtilities.invokeAndWait(() -> {
             DeclarationCheckTableModel report = (DeclarationCheckTableModel) table.getModel();
             for (int row = 0; row < report.getRowCount(); row++) {
                 if (report.row(row).entity.equals(clazz) || report.row(row).entity.equals(individual)) {
-                    int view = table.convertRowIndexToView(row);
-                    table.addRowSelectionInterval(view, view);
+                    report.setValueAt(true, row, CHECKED);
                 }
             }
-            table.getRowSorter().toggleSortOrder(3);
-            table.getRowSorter().toggleSortOrder(3);
-            table.getRowSorter().toggleSortOrder(0);
+            table.getRowSorter().toggleSortOrder(DESTINATION);
+            table.getRowSorter().toggleSortOrder(DESTINATION);
+            table.getRowSorter().toggleSortOrder(ISSUE);
             assertEquals(2, table.getSelectedRowCount());
         });
         List<? extends RowSorter.SortKey> keys = table.getRowSorter().getSortKeys();
         prompts.approve = false;
-        click("Accept and resolve selected");
+        click("Use suggested fixes…");
         assertEquals(2, prompts.preview.getFindingCount());
         assertEquals(2, prompts.preview.getDestinations().size());
         assertEquals(owner, prompts.preview.getDestinations().get(clazz));
         assertEquals(root, prompts.preview.getDestinations().get(individual));
         assertTrue(batches.isEmpty());
         prompts.approve = true;
-        click("Accept and resolve selected");
+        click("Use suggested fixes…");
         assertEquals(0, prompts.choices);
         assertEquals(0, prompts.misplacedChoices);
         assertEquals(1, batches.size());
@@ -680,7 +675,7 @@ public class DeclarationResolutionActions_TestCase {
         SwingUtilities.invokeAndWait(() -> {
             assertEquals(keys, table.getRowSorter().getSortKeys());
             assertEquals(0, table.getSelectedRowCount());
-            assertFalse(button("Accept and resolve selected").isEnabled());
+            assertFalse(button("Use suggested fixes…").isEnabled());
         });
     }
 
@@ -688,7 +683,7 @@ public class DeclarationResolutionActions_TestCase {
     public void shouldRejectTheEntireSelectedBatchIfAnySelectedSuggestionIsReadOnly() throws Exception {
         when(model.isMutable(owner)).thenReturn(false);
         selectRows(0, 1);
-        click("Accept and resolve selected");
+        click("Use suggested fixes…");
         assertNull(prompts.preview);
         assertTrue(batches.isEmpty());
         assertEquals(1, prompts.errors.size());
@@ -701,7 +696,7 @@ public class DeclarationResolutionActions_TestCase {
     public void shouldAcceptSelectedEvenWhenAnUnselectedSuggestionIsReadOnly() throws Exception {
         when(model.isMutable(owner)).thenReturn(false);
         selectRows(0);
-        click("Accept and resolve selected");
+        click("Use suggested fixes…");
         assertEquals(Collections.singletonMap(missing, root), prompts.preview.getDestinations());
         assertEquals(1, batches.size());
         assertTrue(root.containsAxiom(factory.getOWLDeclarationAxiom(missing)));
@@ -713,7 +708,7 @@ public class DeclarationResolutionActions_TestCase {
     public void shouldRejectAcceptedSelectionWhenTheReportIsStale() throws Exception {
         selectRows(0);
         ontologies.addAxiom(owner, factory.getOWLDeclarationAxiom(missing));
-        click("Accept and resolve selected");
+        click("Use suggested fixes…");
         assertNull(prompts.preview);
         assertTrue(batches.isEmpty());
         assertEquals(1, prompts.errors.size());
@@ -732,11 +727,11 @@ public class DeclarationResolutionActions_TestCase {
                         MissingDeclarationReport.get(Collections.singletonList(absent)),
                         MisplacedDeclarationReport.get(Collections.emptyList()))))));
         selectRows(0);
-        click("Accept and resolve selected");
+        click("Use suggested fixes…");
         assertNull(prompts.preview);
         assertTrue(batches.isEmpty());
         assertEquals(1, prompts.errors.size());
-        assertTrue(prompts.errors.get(0).contains("Resolve selected…"));
+        assertTrue(prompts.errors.get(0).contains("Choose destinations…"));
         assertTrue(root.getDeclarationAxioms(missing).isEmpty());
     }
 
@@ -745,7 +740,7 @@ public class DeclarationResolutionActions_TestCase {
         prompts.approve = false;
         SwingUtilities.invokeAndWait(() -> table.setRowSelectionInterval(0, 0)); // Accept all ignores selection.
         prompts.duringConfirmation = () -> assertTrue(batches.isEmpty());
-        click("Accept and resolve all");
+        acceptAll();
         assertEquals(0, prompts.choices);
         assertEquals(0, prompts.misplacedChoices);
         assertNotNull(prompts.preview);
@@ -758,7 +753,7 @@ public class DeclarationResolutionActions_TestCase {
 
     @Test
     public void shouldApplyAcceptedSuggestionsAsOneBatchOnlyAfterConfirmation() throws Exception {
-        click("Accept and resolve all");
+        acceptAll();
         assertEquals(0, prompts.choices);
         assertEquals(0, prompts.misplacedChoices);
         assertEquals(1, batches.size());
@@ -778,8 +773,8 @@ public class DeclarationResolutionActions_TestCase {
         ontologies.addAxiom(owner, factory.getOWLSubClassOfAxiom(ambiguous, factory.getOWLThing()));
         ontologies.addAxiom(sibling, factory.getOWLSubClassOfAxiom(ambiguous, factory.getOWLThing()));
         prompts.approve = false;
-        click("Refresh");
-        click("Accept and resolve all");
+        click("Rerun check");
+        acceptAll();
         assertTrue(batches.isEmpty());
         assertNotNull(prompts.preview);
         assertEquals(root, prompts.preview.getDestinations().get(ambiguous));
@@ -788,7 +783,7 @@ public class DeclarationResolutionActions_TestCase {
         assertTrue(prompts.errors.toString(), prompts.errors.isEmpty());
         assertTrue(root.getDeclarationAxioms(ambiguous).isEmpty());
         prompts.approve = true;
-        click("Accept and resolve all");
+        acceptAll();
         assertEquals(1, batches.size());
         assertTrue(root.containsAxiom(factory.getOWLDeclarationAxiom(ambiguous)));
         assertTrue(owner.getDeclarationAxioms(ambiguous).isEmpty());
@@ -804,8 +799,8 @@ public class DeclarationResolutionActions_TestCase {
         ontologies.addAxiom(owner, factory.getOWLSubClassOfAxiom(ambiguous, factory.getOWLThing()));
         ontologies.addAxiom(sibling, factory.getOWLSubClassOfAxiom(ambiguous, factory.getOWLThing()));
         when(model.isMutable(root)).thenReturn(false);
-        click("Refresh");
-        click("Accept and resolve all");
+        click("Rerun check");
+        acceptAll();
         assertTrue(batches.isEmpty());
         assertNull(prompts.preview);
         assertEquals(1, prompts.errors.size());
@@ -816,7 +811,7 @@ public class DeclarationResolutionActions_TestCase {
     @Test
     public void shouldRejectAcceptAllIfASuggestedOntologyIsReadOnly() throws Exception {
         when(model.isMutable(owner)).thenReturn(false);
-        click("Accept and resolve all");
+        acceptAll();
         assertTrue(batches.isEmpty());
         assertNull(prompts.preview);
         assertEquals(0, prompts.choices);
@@ -828,7 +823,7 @@ public class DeclarationResolutionActions_TestCase {
     @Test
     public void shouldRejectAcceptAllWhenTheReportIsStale() throws Exception {
         ontologies.addAxiom(owner, factory.getOWLDeclarationAxiom(missing));
-        click("Accept and resolve all");
+        acceptAll();
         assertTrue(batches.isEmpty());
         assertNull(prompts.preview);
         assertEquals(1, prompts.errors.size());
@@ -839,7 +834,7 @@ public class DeclarationResolutionActions_TestCase {
     @Test
     public void shouldRecheckAcceptedSuggestionsAfterThePreview() throws Exception {
         prompts.duringConfirmation = () -> when(model.isMutable(owner)).thenReturn(false);
-        click("Accept and resolve all");
+        acceptAll();
         assertNotNull(prompts.preview);
         assertTrue(batches.isEmpty());
         assertEquals(1, prompts.errors.size());
@@ -854,8 +849,8 @@ public class DeclarationResolutionActions_TestCase {
             ontologies.addAxiom(root, factory.getOWLSubClassOfAxiom(entity, factory.getOWLThing()));
         }
         prompts.approve = false;
-        click("Refresh");
-        click("Accept and resolve all");
+        click("Rerun check");
+        acceptAll();
         assertNotNull(prompts.preview);
         assertEquals(2_002, prompts.preview.getFindingCount());
         assertEquals(2_003, prompts.preview.getChanges().size());
@@ -890,23 +885,22 @@ public class DeclarationResolutionActions_TestCase {
         ontologies.addAxiom(root, factory.getOWLClassAssertionAxiom(clazz, individual));
         prompts.chosenTargets.put(clazz, owner);
         prompts.chosenTargets.put(individual, root);
-        click("Refresh");
+        click("Rerun check");
         SwingUtilities.invokeAndWait(() -> {
             DeclarationCheckTableModel report = (DeclarationCheckTableModel) table.getModel();
             for (int row = 0; row < report.getRowCount(); row++) {
                 OWLEntity entity = report.row(row).entity;
                 if (entity.equals(clazz) || entity.equals(individual)) {
-                    int view = table.convertRowIndexToView(row);
-                    table.addRowSelectionInterval(view, view);
+                    report.setValueAt(true, row, CHECKED);
                 }
             }
-            table.getRowSorter().toggleSortOrder(3);
-            table.getRowSorter().toggleSortOrder(3);
-            table.getRowSorter().toggleSortOrder(1);
+            table.getRowSorter().toggleSortOrder(DESTINATION);
+            table.getRowSorter().toggleSortOrder(DESTINATION);
+            table.getRowSorter().toggleSortOrder(ENTITY);
             assertEquals(2, table.getSelectedRowCount());
         });
         List<? extends RowSorter.SortKey> keys = table.getRowSorter().getSortKeys();
-        click("Resolve selected…");
+        click("Choose destinations…");
         assertTrue(prompts.errors.toString(), prompts.errors.isEmpty());
         assertEquals(2, prompts.preview.getFindingCount());
         assertEquals(2, prompts.preview.getDestinations().size());
@@ -929,21 +923,21 @@ public class DeclarationResolutionActions_TestCase {
     public void shouldKeepAllScopesCompleteAfterSortAndClearSelectionOnExplicitRefresh() throws Exception {
         prompts.approve = false;
         SwingUtilities.invokeAndWait(() -> {
-            table.getRowSorter().toggleSortOrder(3);
-            table.getRowSorter().toggleSortOrder(3);
+            table.getRowSorter().toggleSortOrder(DESTINATION);
+            table.getRowSorter().toggleSortOrder(DESTINATION);
             table.setRowSelectionInterval(0, 0);
         });
         List<? extends RowSorter.SortKey> keys = table.getRowSorter().getSortKeys();
-        click("Resolve all…");
+        resolveAll();
         assertEquals(2, prompts.preview.getFindingCount());
         assertTrue(prompts.preview.getDestinations().containsKey(missing));
         assertTrue(prompts.preview.getDestinations().containsKey(misplaced));
-        click("Accept and resolve all");
+        acceptAll();
         assertEquals(2, prompts.preview.getFindingCount());
         assertEquals(root, prompts.preview.getDestinations().get(missing));
         assertEquals(owner, prompts.preview.getDestinations().get(misplaced));
         assertTrue(batches.isEmpty());
-        click("Refresh");
+        click("Rerun check");
         SwingUtilities.invokeAndWait(() -> {
             assertEquals(keys, table.getRowSorter().getSortKeys());
             assertEquals(0, table.getSelectedRowCount());
@@ -971,23 +965,85 @@ public class DeclarationResolutionActions_TestCase {
         return null;
     }
 
+    @Test
+    public void shouldResolveCheckedHighlightsInsteadOfAnEarlierCursorOnlyRow() throws Exception {
+        prompts.approve = false;
+        selectRows(1);
+        SwingUtilities.invokeAndWait(() -> {
+            table.getModel().setValueAt(true, 0, CHECKED);
+            assertEquals(1, table.getSelectedRowCount());
+            assertEquals(0, table.convertRowIndexToModel(table.getSelectedRow()));
+            assertFalse(table.isRowSelected(table.convertRowIndexToView(1)));
+        });
+        click("Use suggested fixes…");
+        assertEquals(Collections.singletonMap(missing, root), prompts.preview.getDestinations());
+        assertEquals(0, prompts.choices);
+        assertEquals(0, prompts.misplacedChoices);
+        assertTrue(batches.isEmpty());
+        assertEquals(0, refreshes.get());
+    }
+
+    @Test
+    public void shouldUseTheSameCheckedScopeForChoosingAndAcceptingDestinations() throws Exception {
+        prompts.approve = false;
+        SwingUtilities.invokeAndWait(() -> table.getModel().setValueAt(true, 0, CHECKED));
+        click("Choose destinations…");
+        assertEquals(Collections.singletonMap(missing, owner), prompts.preview.getDestinations());
+        assertEquals(1, prompts.choices);
+        assertEquals(0, prompts.misplacedChoices);
+        click("Use suggested fixes…");
+        assertEquals(Collections.singletonMap(missing, root), prompts.preview.getDestinations());
+        assertEquals(1, prompts.choices);
+        assertTrue(batches.isEmpty());
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals(1, ((DeclarationCheckTableModel) table.getModel()).getCheckedRowCount());
+            assertEquals(1, table.getSelectedRowCount());
+        });
+    }
+
+    @Test
+    public void shouldDisableBothResolutionActionsWhenNothingIsCheckedOrHighlighted() throws Exception {
+        click("Use suggested fixes…");
+        click("Choose destinations…");
+        assertNull(prompts.preview);
+        assertEquals(0, prompts.choices);
+        assertEquals(0, prompts.misplacedChoices);
+        assertTrue(batches.isEmpty());
+        SwingUtilities.invokeAndWait(() -> {
+            assertFalse(button("Use suggested fixes…").isEnabled());
+            assertFalse(button("Choose destinations…").isEnabled());
+            assertTrue(button("Rerun check").isEnabled());
+        });
+    }
+
     private void selectRows(int... modelIndices) throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            table.clearSelection();
-            for (int modelIndex : modelIndices) {
-                int view = table.convertRowIndexToView(modelIndex);
-                table.addRowSelectionInterval(view, view);
+            DeclarationCheckTableModel report = (DeclarationCheckTableModel) table.getModel();
+            report.setAllChecked(false);
+            if (modelIndices.length == 1) {
+                int view = table.convertRowIndexToView(modelIndices[0]);
+                table.setRowSelectionInterval(view, view);
+            } else {
+                for (int row : modelIndices) {
+                    report.setValueAt(true, row, CHECKED);
+                }
             }
         });
     }
 
+    private void resolveAll() throws Exception {
+        SwingUtilities.invokeAndWait(() -> ((DeclarationCheckTableModel) table.getModel()).setAllChecked(true));
+        click("Choose destinations…");
+    }
+
+    private void acceptAll() throws Exception {
+        SwingUtilities.invokeAndWait(() -> ((DeclarationCheckTableModel) table.getModel()).setAllChecked(true));
+        click("Use suggested fixes…");
+    }
+
     private void clickSelected(int modelIndex) throws Exception {
-        SwingUtilities.invokeAndWait(() -> {
-            int index = table.convertRowIndexToView(modelIndex);
-            table.setRowSelectionInterval(index, index);
-            button("Resolve selected…").doClick();
-        });
-        awaitIdle();
+        selectRows(modelIndex);
+        click("Choose destinations…");
     }
 
     private void click(String name) throws Exception {

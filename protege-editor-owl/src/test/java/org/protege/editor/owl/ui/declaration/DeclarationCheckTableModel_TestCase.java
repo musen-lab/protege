@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 import static org.junit.Assert.*;
+import static org.protege.editor.owl.ui.declaration.DeclarationCheckTableModel.*;
 
 /** Tests executable view ordering, including DefaultRowSorter's descending inversion. */
 public class DeclarationCheckTableModel_TestCase {
@@ -26,15 +27,15 @@ public class DeclarationCheckTableModel_TestCase {
     public void shouldSortByDestinationAcrossAddAndMoveWithoutUsingSuggestionSentences() throws Exception {
         DeclarationCheckTableModel model = model(Arrays.asList(missing("urn:z", a), missing("urn:a", b), missing("urn:none", null)),
                 Collections.singletonList(misplaced("urn:move", a)));
-        assertEquals("Missing", model.getValueAt(0, 0));
-        assertEquals(factory.getOWLClass(IRI.create("urn:z")), model.getValueAt(0, 1));
-        assertEquals("Add", model.getValueAt(0, 2));
-        assertEquals("urn:a", model.getValueAt(0, 3));
+        assertEquals("Missing", model.getValueAt(0, ISSUE));
+        assertEquals(factory.getOWLClass(IRI.create("urn:z")), model.getValueAt(0, ENTITY));
+        assertEquals("Add", model.getValueAt(0, ACTION));
+        assertEquals("urn:a", model.getValueAt(0, DESTINATION));
         SwingUtilities.invokeAndWait(() -> {
             JTable table = table(model);
-            sort(table, 3, SortOrder.ASCENDING);
+            sort(table, DESTINATION, SortOrder.ASCENDING);
             assertEquals(Arrays.asList("urn:z", "urn:move", "urn:a", "urn:none"), iris(table));
-            sort(table, 3, SortOrder.DESCENDING);
+            sort(table, DESTINATION, SortOrder.DESCENDING);
             assertEquals(Arrays.asList("urn:a", "urn:z", "urn:move", "urn:none"), iris(table));
             // Same destination still has Add before Move in descending destination order.
             assertEquals("Add", row(table, 1).action);
@@ -54,14 +55,14 @@ public class DeclarationCheckTableModel_TestCase {
                 missing("urn:anon2", anonymous2), missing("urn:unversioned", a)), Collections.emptyList());
         SwingUtilities.invokeAndWait(() -> {
             JTable table = table(model);
-            sort(table, 3, SortOrder.ASCENDING);
+            sort(table, DESTINATION, SortOrder.ASCENDING);
             assertEquals(Arrays.asList("urn:unversioned", "urn:v1", "urn:v2", "urn:b"), iris(table).subList(0, 4));
             List<String> anonymousIds = Arrays.asList(anonymous1.toString(), anonymous2.toString());
             List<String> sortedIds = new ArrayList<>(anonymousIds);
             Collections.sort(sortedIds);
             assertEquals(sortedIds, Arrays.asList(row(table, 4).destination.get().toString(), row(table, 5).destination.get().toString()));
             assertEquals("urn:absent", row(table, 6).entityIri);
-            sort(table, 3, SortOrder.DESCENDING);
+            sort(table, DESTINATION, SortOrder.DESCENDING);
             assertEquals(sortedIds.get(1), row(table, 0).destination.get().toString());
             assertEquals(sortedIds.get(0), row(table, 1).destination.get().toString());
             assertEquals(Arrays.asList("urn:b", "urn:v2", "urn:v1", "urn:unversioned", "urn:absent"), iris(table).subList(2, 7));
@@ -77,7 +78,7 @@ public class DeclarationCheckTableModel_TestCase {
         DeclarationCheckTableModel model = model(Arrays.asList(individual, clazz, clazz, missing("urn:other", a)), Collections.emptyList());
         SwingUtilities.invokeAndWait(() -> {
             JTable table = table(model);
-            for (int column : new int[]{0, 1, 2, 3}) {
+            for (int column : new int[]{ISSUE, ENTITY, ACTION, DESTINATION}) {
                 for (SortOrder order : new SortOrder[]{SortOrder.ASCENDING, SortOrder.DESCENDING}) {
                     sort(table, column, order);
                     List<DeclarationCheckTableModel.Row> twins = new ArrayList<>();
@@ -101,9 +102,9 @@ public class DeclarationCheckTableModel_TestCase {
                 Arrays.asList(misplaced("urn:move-b", b), misplaced("urn:move-a", a)));
         SwingUtilities.invokeAndWait(() -> {
             JTable table = table(model);
-            sort(table, 2, SortOrder.ASCENDING);
+            sort(table, ACTION, SortOrder.ASCENDING);
             assertEquals(Arrays.asList("urn:z", "urn:a", "urn:none", "urn:move-a", "urn:move-b"), iris(table));
-            sort(table, 2, SortOrder.DESCENDING);
+            sort(table, ACTION, SortOrder.DESCENDING);
             assertEquals(Arrays.asList("urn:move-a", "urn:move-b", "urn:z", "urn:a", "urn:none"), iris(table));
         });
     }
@@ -114,11 +115,11 @@ public class DeclarationCheckTableModel_TestCase {
                 Arrays.asList(misplaced("urn:move-z", a), misplaced("urn:move-a", b)));
         SwingUtilities.invokeAndWait(() -> {
             JTable table = table(model);
-            assertTrue(((DeclarationCheckTableModel.Sorter) table.getRowSorter()).isSortable(0));
-            table.getRowSorter().toggleSortOrder(0);
+            assertTrue(((DeclarationCheckTableModel.Sorter) table.getRowSorter()).isSortable(ISSUE));
+            table.getRowSorter().toggleSortOrder(ISSUE);
             assertEquals(SortOrder.ASCENDING, table.getRowSorter().getSortKeys().get(0).getSortOrder());
             assertEquals(Arrays.asList("urn:move-a", "urn:move-z", "urn:a", "urn:z"), iris(table));
-            table.getRowSorter().toggleSortOrder(0);
+            table.getRowSorter().toggleSortOrder(ISSUE);
             assertEquals(SortOrder.DESCENDING, table.getRowSorter().getSortKeys().get(0).getSortOrder());
             assertEquals(Arrays.asList("urn:a", "urn:z", "urn:move-a", "urn:move-z"), iris(table));
         });

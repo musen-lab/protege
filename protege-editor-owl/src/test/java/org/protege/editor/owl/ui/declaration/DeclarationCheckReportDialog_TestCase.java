@@ -8,6 +8,11 @@ import org.protege.editor.owl.model.OWLModelManager;
 import org.protege.editor.owl.model.OWLWorkspace;
 import org.protege.editor.owl.model.selection.OWLSelectionModel;
 import org.protege.editor.owl.model.declaration.reporting.DeclarationReportOutline;
+import org.protege.editor.owl.model.declaration.detection.DeclarationChecker;
+import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.model.IRI;
+import org.semanticweb.owlapi.model.AxiomType;
+import org.semanticweb.owlapi.model.OWLOntologyChange;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLEntity;
 import org.semanticweb.owlapi.model.OWLOntologyChangeListener;
@@ -18,10 +23,19 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dialog;
 import java.awt.GraphicsEnvironment;
+import java.awt.Graphics2D;
+import java.awt.FlowLayout;
+import java.awt.image.BufferedImage;
+import java.awt.Window;
 import java.awt.event.MouseEvent;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.WindowEvent;
 import java.util.Collections;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.*;
 import static org.junit.Assume.assumeFalse;
@@ -86,7 +100,7 @@ public class DeclarationCheckReportDialog_TestCase {
             assertTrue(dialog.isResizable());
             dialog.setVisible(true);
             assertTrue(dialog.isShowing());
-            assertTrue(findButton(panel, "Refresh").isEnabled());
+            assertTrue(findButton(panel, "Rerun check").isEnabled());
             AtomicInteger edits = new AtomicInteger();
             JButton editorAction = new JButton("Editor action");
             editorAction.addActionListener(event -> edits.incrementAndGet());
@@ -102,11 +116,11 @@ public class DeclarationCheckReportDialog_TestCase {
         SwingUtilities.invokeAndWait(() -> {
             dialog.setVisible(true);
             JTable table = findTable(panel);
-            table.getRowSorter().toggleSortOrder(3);
-            table.getRowSorter().toggleSortOrder(3);
+            table.getRowSorter().toggleSortOrder(DeclarationCheckTableModel.DESTINATION);
+            table.getRowSorter().toggleSortOrder(DeclarationCheckTableModel.DESTINATION);
             OWLEntity target = ((DeclarationCheckTableModel) table.getModel()).row(
                     table.convertRowIndexToModel(0)).entity;
-            java.awt.Rectangle cell = table.getCellRect(0, 1, false);
+            java.awt.Rectangle cell = table.getCellRect(0, DeclarationCheckTableModel.ENTITY, false);
             table.dispatchEvent(new MouseEvent(table, MouseEvent.MOUSE_CLICKED, 0, 0,
                     cell.x + 1, cell.y + 1, 2, false, MouseEvent.BUTTON1));
             verify(selection).setSelectedEntity(target);
@@ -119,9 +133,241 @@ public class DeclarationCheckReportDialog_TestCase {
     }
 
     @Test
-    public void shouldDisposeTheReportAndControllerWhenOKIsChosen() throws Exception {
-        SwingUtilities.invokeAndWait(() -> ((JOptionPane) dialog.getContentPane()).setValue(JOptionPane.OK_OPTION));
+    public void shouldUseCheckboxesForMultipleHighlightsInsteadOfMouseDragging() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            dialog.setVisible(true);
+            JTable table = findTable(panel);
+            DeclarationCheckTableModel model = (DeclarationCheckTableModel) table.getModel();
+            dragBetweenRows(table);
+            assertEquals(1, table.getSelectedRowCount());
+            assertEquals(0, model.getCheckedRowCount());
+            for (int row = 0; row < 2; row++) {
+                int view = table.convertRowIndexToView(row);
+                assertTrue(table.editCellAt(view, table.convertColumnIndexToView(DeclarationCheckTableModel.CHECKED)));
+                ((JCheckBox) table.getEditorComponent()).doClick();
+                if (row == 0) {
+                    dragBetweenRows(table);
+                    assertEquals(0, model.getCheckedRowCount());
+                    assertEquals(1, table.getSelectedRowCount());
+                    assertTrue(table.editCellAt(view, table.convertColumnIndexToView(DeclarationCheckTableModel.CHECKED)));
+                    ((JCheckBox) table.getEditorComponent()).doClick();
+                }
+            }
+            assertEquals(2, model.getCheckedRowCount());
+            assertEquals(2, table.getSelectedRowCount());
+            dragBetweenRows(table);
+            assertEquals(0, model.getCheckedRowCount());
+            assertEquals(1, table.getSelectedRowCount());
+            java.awt.Rectangle header = table.getTableHeader().getHeaderRect(
+                    table.convertColumnIndexToView(DeclarationCheckTableModel.CHECKED));
+            table.getTableHeader().dispatchEvent(new MouseEvent(table.getTableHeader(), MouseEvent.MOUSE_CLICKED,
+                    0, 0, header.x + 2, 10, 1, false, MouseEvent.BUTTON1));
+            assertEquals(2, model.getCheckedRowCount());
+            assertEquals(2, table.getSelectedRowCount());
+            table.getTableHeader().dispatchEvent(new MouseEvent(table.getTableHeader(), MouseEvent.MOUSE_CLICKED,
+                    0, 0, header.x + 2, 10, 1, false, MouseEvent.BUTTON1));
+            assertEquals(0, model.getCheckedRowCount());
+            assertEquals(0, table.getSelectedRowCount());
+            assertTrue(dialog.isShowing());
+        });
+    }
+
+    @Test(timeout = 15000)
+    public void shouldSelectRowsAfterCancellingCheckedRepairs() throws Exception {
+        assertSelectionAfterAbandoningResolution("Use suggested fixes…", "Cancel");
+    }
+
+    @Test(timeout = 15000)
+    public void shouldSelectRowsAfterSkippingCheckedDestinations() throws Exception {
+        assertSelectionAfterAbandoningResolution("Choose destinations…", "Skip");
+    }
+
+    private void assertSelectionAfterAbandoningResolution(String action, String dismiss) throws Exception {
+        OWLOntology root = prepareRealRepairReport();
+        CountDownLatch dismissed = new CountDownLatch(dismiss.equals("Skip") ? 2 : 1);
+        Timer dismissDialogs = new Timer(25, event -> {
+            for (Window child : dialog.getOwnedWindows()) {
+                if (child.isShowing()) {
+                    JButton button = findButton(child, dismiss);
+                    if (button != null) {
+                        button.doClick();
+                        dismissed.countDown();
+                        if (dismissed.getCount() == 0) {
+                            ((Timer) event.getSource()).stop();
+                        }
+                        break;
+                    }
+                }
+            }
+        });
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                JTable table = findTable(panel);
+                table.getModel().setValueAt(true, 0, DeclarationCheckTableModel.CHECKED);
+                table.getModel().setValueAt(true, 1, DeclarationCheckTableModel.CHECKED);
+                assertEquals(2, table.getSelectedRowCount());
+                dismissDialogs.start();
+                findButton(panel, action).doClick();
+            });
+            assertTrue("Resolution dialog was not dismissed", dismissed.await(5, TimeUnit.SECONDS));
+            AtomicBoolean enabled = new AtomicBoolean();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            do {
+                SwingUtilities.invokeAndWait(() -> enabled.set(findTable(panel).isEnabled()));
+                if (enabled.get()) {
+                    break;
+                }
+                Thread.sleep(10);
+            } while (System.nanoTime() < deadline);
+            assertTrue("Table remained disabled after dismissal", enabled.get());
+            SwingUtilities.invokeAndWait(() -> {
+                JTable table = findTable(panel);
+                DeclarationCheckTableModel model = (DeclarationCheckTableModel) table.getModel();
+                assertEquals(2, model.getCheckedRowCount());
+                assertTrue(root.getAxioms(AxiomType.DECLARATION).isEmpty());
+                int view = table.convertRowIndexToView(2);
+                java.awt.Rectangle cell = table.getCellRect(view,
+                        table.convertColumnIndexToView(DeclarationCheckTableModel.ENTITY), false);
+                table.dispatchEvent(new MouseEvent(table, MouseEvent.MOUSE_PRESSED, 0, MouseEvent.BUTTON1_DOWN_MASK,
+                        cell.x + 2, cell.y + 2, 1, false, MouseEvent.BUTTON1));
+                table.dispatchEvent(new MouseEvent(table, MouseEvent.MOUSE_RELEASED, 0, 0,
+                        cell.x + 2, cell.y + 2, 1, false, MouseEvent.BUTTON1));
+                table.dispatchEvent(new MouseEvent(table, MouseEvent.MOUSE_CLICKED, 0, 0,
+                        cell.x + 2, cell.y + 2, 1, false, MouseEvent.BUTTON1));
+                assertEquals(0, model.getCheckedRowCount());
+                assertEquals(1, table.getSelectedRowCount());
+                assertEquals(2, table.convertRowIndexToModel(table.getSelectedRow()));
+                assertTrue(dialog.isShowing());
+            });
+        } finally {
+            dismissDialogs.stop();
+        }
+    }
+
+    private OWLOntology prepareRealRepairReport() throws Exception {
+        OWLOntologyManager actual = OWLManager.createOWLOntologyManager();
+        OWLOntology root = actual.createOntology(IRI.create("urn:selection-repro"));
+        for (int i = 0; i < 3; i++) {
+            actual.addAxiom(root, actual.getOWLDataFactory().getOWLSubClassOfAxiom(
+                    actual.getOWLDataFactory().getOWLClass(IRI.create("urn:issue" + i)),
+                    actual.getOWLDataFactory().getOWLThing()));
+        }
+        OWLModelManager model = mock(OWLModelManager.class);
+        when(model.getOWLOntologyManager()).thenReturn(actual);
+        when(model.getActiveOntology()).thenReturn(root);
+        when(model.isMutable(any())).thenReturn(true);
+        doAnswer(call -> {
+            java.util.List<OWLOntologyChange> changes = call.getArgument(0);
+            actual.applyChanges(changes);
+            return null;
+        }).when(model).applyChanges(anyList());
+        DeclarationCheckTableModel.ReportData data = DeclarationCheckReportPanel.rows(
+                DeclarationReportOutline.of(DeclarationChecker.forcingAllChecks().check(root)));
+        SwingUtilities.invokeAndWait(() -> {
+            dialog.dispose();
+            DefaultListCellRenderer renderer = new DefaultListCellRenderer();
+            panel = new DeclarationCheckReportPanel(renderer, data);
+            panel.installResolutionActions(model, root, new DeclarationResolutionDialogs(panel, renderer));
+            dialog = panel.createDialog(owner);
+            dialog.setLocation(-10000, -10000);
+            dialog.setVisible(true);
+            assertEquals(3, findTable(panel).getRowCount());
+        });
+        return root;
+    }
+
+    private static void dragBetweenRows(JTable table) {
+        java.awt.Rectangle first = table.getCellRect(0, table.convertColumnIndexToView(DeclarationCheckTableModel.ENTITY), false);
+        java.awt.Rectangle second = table.getCellRect(1, table.convertColumnIndexToView(DeclarationCheckTableModel.ENTITY), false);
+        table.dispatchEvent(new MouseEvent(table, MouseEvent.MOUSE_PRESSED, 0, MouseEvent.BUTTON1_DOWN_MASK,
+                first.x + 2, first.y + 2, 1, false, MouseEvent.BUTTON1));
+        table.dispatchEvent(new MouseEvent(table, MouseEvent.MOUSE_DRAGGED, 0, MouseEvent.BUTTON1_DOWN_MASK,
+                second.x + 2, second.y + 2, 0, false, MouseEvent.NOBUTTON));
+        table.dispatchEvent(new MouseEvent(table, MouseEvent.MOUSE_RELEASED, 0, 0,
+                second.x + 2, second.y + 2, 1, false, MouseEvent.BUTTON1));
+    }
+
+    @Test
+    public void shouldCloseOnEscapeWithoutAnExtraOKButton() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JOptionPane pane = (JOptionPane) dialog.getContentPane();
+            assertEquals(0, pane.getOptions().length);
+            assertNull(findButton(pane, "OK"));
+            assertNotNull(findButton(pane, "Use suggested fixes…"));
+            assertNotNull(findButton(pane, "Choose destinations…"));
+            assertNotNull(findButton(pane, "Rerun check"));
+            Object key = pane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).get(
+                    KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0));
+            assertNotNull(key);
+            Action close = pane.getActionMap().get(key);
+            assertNotNull(close);
+            close.actionPerformed(new ActionEvent(pane, ActionEvent.ACTION_PERFORMED, "escape"));
+        });
         assertClosedAndCleanedUp();
+    }
+
+    @Test
+    public void shouldShowARightAlignedCloseButtonAndCleanUpWhenItIsPressed() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            dialog.setVisible(true);
+            JButton close = findButton(dialog.getContentPane(), "Close");
+            assertNotNull(close);
+            Container closeGroup = close.getParent();
+            Container footer = closeGroup.getParent();
+            FlowLayout layout = (FlowLayout) closeGroup.getLayout();
+            java.awt.Rectangle closeBounds = SwingUtilities.convertRectangle(closeGroup, close.getBounds(), footer);
+            assertEquals(footer.getWidth() - footer.getInsets().right - layout.getHgap(),
+                    closeBounds.x + closeBounds.width);
+            assertTrue(closeBounds.x > footer.getWidth() / 2);
+            for (String text : new String[]{"Use suggested fixes…", "Choose destinations…", "Rerun check"}) {
+                JButton action = findButton(panel, text);
+                java.awt.Rectangle bounds = SwingUtilities.convertRectangle(action.getParent(), action.getBounds(), footer);
+                assertEquals("Button on a different row: " + text, closeBounds.y, bounds.y);
+                assertTrue(bounds.x + bounds.width < closeBounds.x);
+            }
+            close.doClick();
+        });
+        assertClosedAndCleanedUp();
+    }
+
+    @Test
+    public void shouldMatchCheckboxHeaderBackgroundUnderTheSystemLookAndFeel() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            LookAndFeel original = UIManager.getLookAndFeel();
+            try {
+                UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+                DeclarationCheckReportPanel styled = new DeclarationCheckReportPanel(new DefaultListCellRenderer(),
+                        DeclarationCheckReportPanel.rows(DeclarationReportOutline.of(report(1, 0, 1))));
+                JTable table = findTable(styled);
+                table.setSize(1000, 300);
+                table.doLayout();
+                table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+                // Compare equal-sized native cells: Aqua bevel shading varies slightly with width.
+                table.getColumnModel().getColumn(DeclarationCheckTableModel.ISSUE).setWidth(
+                        table.getColumnModel().getColumn(DeclarationCheckTableModel.CHECKED).getWidth());
+                table.getColumnModel().getColumn(DeclarationCheckTableModel.ISSUE).setHeaderValue("");
+                table.getTableHeader().setSize(1000, 28);
+                BufferedImage image = new BufferedImage(1000, 28, BufferedImage.TYPE_INT_RGB);
+                Graphics2D graphics = image.createGraphics();
+                try {
+                    table.getTableHeader().paint(graphics);
+                } finally {
+                    graphics.dispose();
+                }
+                int normal = table.getTableHeader().getHeaderRect(DeclarationCheckTableModel.ISSUE).x + 5;
+                for (int y = 6; y < 22; y++) {
+                    assertEquals("Header background at y=" + y, image.getRGB(normal, y), image.getRGB(5, y));
+                }
+            } catch (Exception ex) {
+                throw new AssertionError(ex);
+            } finally {
+                try {
+                    UIManager.setLookAndFeel(original);
+                } catch (UnsupportedLookAndFeelException ex) {
+                    throw new AssertionError(ex);
+                }
+            }
+        });
     }
 
     @Test
@@ -139,7 +385,7 @@ public class DeclarationCheckReportDialog_TestCase {
     private void assertClosedAndCleanedUp() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             assertFalse(dialog.isDisplayable());
-            assertFalse(findButton(panel, "Refresh").isEnabled());
+            assertFalse(findButton(panel, "Rerun check").isEnabled());
             dialog.dispose();
         });
         verify(manager, times(1)).removeOntologyChangeListener(listener);
