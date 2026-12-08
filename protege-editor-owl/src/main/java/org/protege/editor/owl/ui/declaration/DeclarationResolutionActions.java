@@ -96,8 +96,8 @@ final class DeclarationResolutionActions {
         this.display = display;
         this.interaction = interaction;
         ontologyManager.addOntologyChangeListener(changeListener);
-        selected.setToolTipText("Choose destinations for checked issues, or the highlighted issue if none are checked.");
-        acceptSelected.setToolTipText("Preview the suggested fixes for checked issues, or the highlighted issue if none are checked.");
+        selected.setToolTipText("Choose destinations for selected issues.");
+        acceptSelected.setToolTipText("Preview the suggested fixes for selected issues.");
         selected.addActionListener(event -> resolve(false));
         acceptSelected.addActionListener(event -> resolve(true));
         refresh.addActionListener(event -> refresh());
@@ -131,21 +131,14 @@ final class DeclarationResolutionActions {
 
     private List<Object> selectFindings() {
         List<Object> findings = new ArrayList<>();
-        if (tableModel.getCheckedRowCount() > 0) {
-            for (int row = 0; row < tableModel.getRowCount(); row++) {
-                if (tableModel.isChecked(row)) {
-                    findings.add(tableModel.row(row).finding);
-                }
-            }
-        } else if (table.getSelectedRow() >= 0) {
-            findings.add(tableModel.row(table.convertRowIndexToModel(table.getSelectedRow())).finding);
+        for (int viewRow : table.getSelectedRows()) {
+            findings.add(tableModel.row(table.convertRowIndexToModel(viewRow)).finding);
         }
         return findings;
     }
 
     private void updateEnabled() {
-        selected.setEnabled(!disposed && !isBusy()
-                && (tableModel.getCheckedRowCount() > 0 || !table.getSelectionModel().isSelectionEmpty()));
+        selected.setEnabled(!disposed && !isBusy() && !table.getSelectionModel().isSelectionEmpty());
         acceptSelected.setEnabled(selected.isEnabled());
         refresh.setEnabled(!disposed && !isBusy());
         table.setEnabled(!disposed && !isBusy());
@@ -168,7 +161,7 @@ final class DeclarationResolutionActions {
     }
 
     private void resolve(boolean acceptSuggestions) {
-        if (isBusy() || disposed) {
+        if (isBusy() || disposed || table.getSelectionModel().isSelectionEmpty()) {
             return;
         }
         try {

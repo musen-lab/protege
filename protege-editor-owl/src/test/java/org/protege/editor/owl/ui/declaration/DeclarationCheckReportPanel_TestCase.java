@@ -37,7 +37,7 @@ public class DeclarationCheckReportPanel_TestCase {
             assertFalse(table.getShowHorizontalLines());
             assertFalse(table.getShowVerticalLines());
             assertEquals(new Dimension(0, 0), table.getIntercellSpacing());
-            assertTrue(table.getDefaultRenderer(Boolean.class) instanceof JCheckBox);
+            assertEquals(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION, table.getSelectionModel().getSelectionMode());
             assertNotNull(table.getTableHeader().getUI());
             table.setSelectionBackground(new Color(31, 79, 127));
             table.setSize(1000, table.getRowHeight() * table.getRowCount());
@@ -46,8 +46,7 @@ public class DeclarationCheckReportPanel_TestCase {
                 if (selectedCount == 1) {
                     table.setRowSelectionInterval(0, 0);
                 } else {
-                    table.getModel().setValueAt(true, table.convertRowIndexToModel(0), CHECKED);
-                    table.getModel().setValueAt(true, table.convertRowIndexToModel(1), CHECKED);
+                    table.setRowSelectionInterval(0, 1);
                 }
                 assertEquals(selectedCount, table.getSelectedRowCount());
                 java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(
@@ -60,7 +59,7 @@ public class DeclarationCheckReportPanel_TestCase {
                         Rectangle cell = table.getCellRect(row, column, true);
                         assertEquals(cell, table.getCellRect(row, column, false));
                         // Probe both sides of every column boundary and the bottom row seam,
-                        // away from native checkbox glyphs and renderer text.
+                        // away from renderer text.
                         for (int x : new int[]{cell.x, cell.x + cell.width - 1}) {
                             assertEquals(table.getSelectionBackground().getRGB(),
                                     image.getRGB(x, cell.y + cell.height - 1));
@@ -77,15 +76,16 @@ public class DeclarationCheckReportPanel_TestCase {
             DeclarationCheckReportPanel panel = panel(DeclarationReportOutline.of(report(2, 1, 3)));
             JTable table = findAll(panel, JTable.class).get(0);
             assertEquals(6, table.getRowCount());
-            assertEquals(5, table.getColumnCount());
-            assertEquals("Select", table.getColumnName(CHECKED));
+            assertEquals(4, table.getColumnCount());
             assertEquals("Issue", table.getColumnName(ISSUE));
             assertEquals("Entity", table.getColumnName(ENTITY));
             assertEquals("Action", table.getColumnName(ACTION));
             assertEquals("Suggested destination", table.getColumnName(DESTINATION));
             assertFalse(labels(panel).contains("Entities that have missing declarations: 3"));
             assertFalse(labels(panel).contains("Entity declarations that are misplaced: 3"));
-            assertTrue(table.isCellEditable(0, CHECKED));
+            for (int column = 0; column < table.getColumnCount(); column++) {
+                assertFalse(table.isCellEditable(0, column));
+            }
             assertFalse(table.isCellEditable(0, ENTITY));
             panel.setReport(DeclarationCheckReportPanel.rows(DeclarationReportOutline.of(report(0, 0, 0))));
             assertEquals(0, table.getRowCount());
@@ -173,8 +173,10 @@ public class DeclarationCheckReportPanel_TestCase {
         SwingUtilities.invokeAndWait(() -> {
             DeclarationCheckReportPanel panel = new DeclarationCheckReportPanel(new DefaultListCellRenderer(), rows(findings));
             JTable table = findAll(panel, JTable.class).get(0);
-            table.getModel().setValueAt(true, 1, CHECKED);
-            table.getModel().setValueAt(true, 2, CHECKED);
+            for (int modelRow : new int[]{1, 2}) {
+                int view = table.convertRowIndexToView(modelRow);
+                table.addRowSelectionInterval(view, view);
+            }
             for (int column : new int[]{ISSUE, DESTINATION, ENTITY, ACTION, DESTINATION}) {
                 for (int direction = 0; direction < 2; direction++) {
                     table.getRowSorter().toggleSortOrder(column);
@@ -189,7 +191,7 @@ public class DeclarationCheckReportPanel_TestCase {
                     assertEquals("2 issues selected", detail);
                 }
             }
-            ((DeclarationCheckTableModel) table.getModel()).setAllChecked(true);
+            table.selectAll();
             assertEquals("3 issues selected", findAll(panel, JTextPane.class).get(0).getText());
         });
     }
@@ -241,18 +243,17 @@ public class DeclarationCheckReportPanel_TestCase {
             assertBoldText(details, "The suggestion was made using ", false);
             assertBoldText(details, "IRI prefix matching", true);
             assertBoldText(details, " because its IRI matches the entity’s IRI prefix.", false);
-            table.getModel().setValueAt(true, 0, CHECKED);
-            table.getModel().setValueAt(true, 1, CHECKED);
+            table.setRowSelectionInterval(0, 1);
             assertEquals("2 issues selected", details.getText());
             assertBoldText(details, "2 issues selected", true);
-            table.getModel().setValueAt(false, 0, CHECKED);
+            table.removeRowSelectionInterval(missingView, missingView);
             assertEquals("Misplaced class declaration\nMove the declaration for Chilli flakes topping to spices.owl ontology."
                     + "\nThe suggestion was made using IRI prefix matching because its IRI matches the entity’s IRI prefix.", details.getText());
             table.getRowSorter().toggleSortOrder(DESTINATION);
             table.getRowSorter().toggleSortOrder(DESTINATION);
             assertEquals("Misplaced class declaration\nMove the declaration for Chilli flakes topping to spices.owl ontology."
                     + "\nThe suggestion was made using IRI prefix matching because its IRI matches the entity’s IRI prefix.", details.getText());
-            ((DeclarationCheckTableModel) table.getModel()).setAllChecked(false);
+            table.clearSelection();
             assertEquals("Select a finding to see its suggested fix.", details.getText());
             assertBoldText(details, details.getText(), false);
         });
@@ -430,13 +431,13 @@ public class DeclarationCheckReportPanel_TestCase {
     }
 
     @Test
-    public void shouldSuppressCheckboxIssueAndDestinationTooltipsEvenAfterColumnReordering() throws Exception {
+    public void shouldSuppressIssueAndDestinationTooltipsEvenAfterColumnReordering() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             DeclarationCheckReportPanel panel = panel(DeclarationReportOutline.of(report(1, 0, 1)));
             JTable table = findAll(panel, JTable.class).get(0);
             table.getTableHeader().setSize(table.getWidth(), 24);
             for (int pass = 0; pass < 2; pass++) {
-                for (int column : new int[]{CHECKED, ISSUE, DESTINATION, ENTITY, ACTION}) {
+                for (int column : new int[]{ISSUE, DESTINATION, ENTITY, ACTION}) {
                     int view = table.convertColumnIndexToView(column);
                     Rectangle cell = table.getCellRect(0, view, false);
                     String body = table.getToolTipText(new MouseEvent(table, MouseEvent.MOUSE_MOVED, 0, 0,
@@ -452,7 +453,7 @@ public class DeclarationCheckReportPanel_TestCase {
                         assertNull(heading);
                     }
                 }
-                table.moveColumn(table.convertColumnIndexToView(CHECKED), 4);
+                table.moveColumn(table.convertColumnIndexToView(ISSUE), 3);
                 table.moveColumn(table.convertColumnIndexToView(DESTINATION), 0);
             }
         });
@@ -510,13 +511,15 @@ public class DeclarationCheckReportPanel_TestCase {
             table.getRowSorter().toggleSortOrder(DESTINATION);
             assertEquals(10_000, table.getRowCount());
             assertEquals(0, table.getSelectedRowCount());
-            DeclarationCheckTableModel model = (DeclarationCheckTableModel) table.getModel();
-            model.setAllChecked(true);
+            java.util.concurrent.atomic.AtomicInteger modelEvents = new java.util.concurrent.atomic.AtomicInteger();
+            table.getModel().addTableModelListener(event -> modelEvents.incrementAndGet());
+            table.selectAll();
             table.getRowSorter().toggleSortOrder(ENTITY);
-            assertEquals(10_000, model.getCheckedRowCount());
             assertEquals(10_000, table.getSelectedRowCount());
-            model.setAllChecked(false);
+            assertEquals("10000 issues selected", findAll(panel, JTextPane.class).get(0).getText());
+            table.clearSelection();
             assertEquals(0, table.getSelectedRowCount());
+            assertEquals(0, modelEvents.get());
         });
     }
 

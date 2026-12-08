@@ -422,7 +422,8 @@ public class DeclarationResolutionActions_TestCase {
             DeclarationCheckTableModel report = (DeclarationCheckTableModel) table.getModel();
             for (int row = 0; row < report.getRowCount(); row++) {
                 if (report.row(row).entity.equals(clazz) || report.row(row).entity.equals(individual)) {
-                    report.setValueAt(true, row, CHECKED);
+                    int view = table.convertRowIndexToView(row);
+                    table.addRowSelectionInterval(view, view);
                 }
             }
             table.getRowSorter().toggleSortOrder(ENTITY);
@@ -645,7 +646,8 @@ public class DeclarationResolutionActions_TestCase {
             DeclarationCheckTableModel report = (DeclarationCheckTableModel) table.getModel();
             for (int row = 0; row < report.getRowCount(); row++) {
                 if (report.row(row).entity.equals(clazz) || report.row(row).entity.equals(individual)) {
-                    report.setValueAt(true, row, CHECKED);
+                    int view = table.convertRowIndexToView(row);
+                    table.addRowSelectionInterval(view, view);
                 }
             }
             table.getRowSorter().toggleSortOrder(DESTINATION);
@@ -891,7 +893,8 @@ public class DeclarationResolutionActions_TestCase {
             for (int row = 0; row < report.getRowCount(); row++) {
                 OWLEntity entity = report.row(row).entity;
                 if (entity.equals(clazz) || entity.equals(individual)) {
-                    report.setValueAt(true, row, CHECKED);
+                    int view = table.convertRowIndexToView(row);
+                    table.addRowSelectionInterval(view, view);
                 }
             }
             table.getRowSorter().toggleSortOrder(DESTINATION);
@@ -966,11 +969,12 @@ public class DeclarationResolutionActions_TestCase {
     }
 
     @Test
-    public void shouldResolveCheckedHighlightsInsteadOfAnEarlierCursorOnlyRow() throws Exception {
+    public void shouldResolveCurrentSelectionInsteadOfAnEarlierCursorOnlyRow() throws Exception {
         prompts.approve = false;
         selectRows(1);
         SwingUtilities.invokeAndWait(() -> {
-            table.getModel().setValueAt(true, 0, CHECKED);
+            int view = table.convertRowIndexToView(0);
+            table.setRowSelectionInterval(view, view);
             assertEquals(1, table.getSelectedRowCount());
             assertEquals(0, table.convertRowIndexToModel(table.getSelectedRow()));
             assertFalse(table.isRowSelected(table.convertRowIndexToView(1)));
@@ -984,9 +988,9 @@ public class DeclarationResolutionActions_TestCase {
     }
 
     @Test
-    public void shouldUseTheSameCheckedScopeForChoosingAndAcceptingDestinations() throws Exception {
+    public void shouldUseTheSameSelectedScopeForChoosingAndAcceptingDestinations() throws Exception {
         prompts.approve = false;
-        SwingUtilities.invokeAndWait(() -> table.getModel().setValueAt(true, 0, CHECKED));
+        selectRows(0);
         click("Choose destinations…");
         assertEquals(Collections.singletonMap(missing, owner), prompts.preview.getDestinations());
         assertEquals(1, prompts.choices);
@@ -996,13 +1000,38 @@ public class DeclarationResolutionActions_TestCase {
         assertEquals(1, prompts.choices);
         assertTrue(batches.isEmpty());
         SwingUtilities.invokeAndWait(() -> {
-            assertEquals(1, ((DeclarationCheckTableModel) table.getModel()).getCheckedRowCount());
             assertEquals(1, table.getSelectedRowCount());
         });
     }
 
     @Test
-    public void shouldDisableBothResolutionActionsWhenNothingIsCheckedOrHighlighted() throws Exception {
+    public void shouldClearActualSelectionAndNeverRepairAFallbackScope() throws Exception {
+        selectRows(0, 1);
+        SwingUtilities.invokeAndWait(() -> {
+            table.clearSelection();
+            assertEquals(0, table.getSelectedRowCount());
+            assertFalse(button("Use suggested fixes…").isEnabled());
+            assertFalse(button("Choose destinations…").isEnabled());
+            // Even invoking registered listeners directly must not repair all/first rows.
+            for (String name : new String[]{"Use suggested fixes…", "Choose destinations…"}) {
+                for (java.awt.event.ActionListener listener : button(name).getActionListeners()) {
+                    listener.actionPerformed(new java.awt.event.ActionEvent(button(name), 0, name));
+                }
+            }
+        });
+        assertNull(prompts.preview);
+        assertTrue(batches.isEmpty());
+        assertTrue(prompts.errors.isEmpty());
+        assertEquals(0, prompts.choices);
+        assertEquals(0, prompts.misplacedChoices);
+        selectRows(1);
+        prompts.approve = false;
+        click("Use suggested fixes…");
+        assertEquals(Collections.singletonMap(misplaced, owner), prompts.preview.getDestinations());
+    }
+
+    @Test
+    public void shouldDisableBothResolutionActionsWhenNothingIsSelected() throws Exception {
         click("Use suggested fixes…");
         click("Choose destinations…");
         assertNull(prompts.preview);
@@ -1018,26 +1047,21 @@ public class DeclarationResolutionActions_TestCase {
 
     private void selectRows(int... modelIndices) throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            DeclarationCheckTableModel report = (DeclarationCheckTableModel) table.getModel();
-            report.setAllChecked(false);
-            if (modelIndices.length == 1) {
-                int view = table.convertRowIndexToView(modelIndices[0]);
-                table.setRowSelectionInterval(view, view);
-            } else {
-                for (int row : modelIndices) {
-                    report.setValueAt(true, row, CHECKED);
-                }
+            table.clearSelection();
+            for (int row : modelIndices) {
+                int view = table.convertRowIndexToView(row);
+                table.addRowSelectionInterval(view, view);
             }
         });
     }
 
     private void resolveAll() throws Exception {
-        SwingUtilities.invokeAndWait(() -> ((DeclarationCheckTableModel) table.getModel()).setAllChecked(true));
+        SwingUtilities.invokeAndWait(table::selectAll);
         click("Choose destinations…");
     }
 
     private void acceptAll() throws Exception {
-        SwingUtilities.invokeAndWait(() -> ((DeclarationCheckTableModel) table.getModel()).setAllChecked(true));
+        SwingUtilities.invokeAndWait(table::selectAll);
         click("Use suggested fixes…");
     }
 

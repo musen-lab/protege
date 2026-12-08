@@ -9,12 +9,10 @@ import org.semanticweb.owlapi.model.OWLOntologyID;
 
 import javax.swing.RowSorter;
 import javax.swing.SortOrder;
-import javax.swing.event.TableModelEvent;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.TableRowSorter;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.BitSet;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -23,16 +21,14 @@ import java.util.Optional;
 /** Presentation snapshot for the Tools report. Keys are read once, never from live ontologies. */
 final class DeclarationCheckTableModel extends AbstractTableModel {
 
-    static final int CHECKED = 0;
-    static final int ISSUE = 1;
-    static final int ENTITY = 2;
-    static final int ACTION = 3;
-    static final int DESTINATION = 4;
+    static final int ISSUE = 0;
+    static final int ENTITY = 1;
+    static final int ACTION = 2;
+    static final int DESTINATION = 3;
 
-    private static final String[] COLUMNS = {"Select", "Issue", "Entity", "Action", "Suggested destination"};
+    private static final String[] COLUMNS = {"Issue", "Entity", "Action", "Suggested destination"};
 
     private ReportData report;
-    private final BitSet checked = new BitSet();
 
     DeclarationCheckTableModel(ReportData report) {
         this.report = report;
@@ -40,7 +36,6 @@ final class DeclarationCheckTableModel extends AbstractTableModel {
 
     void setReport(ReportData report) {
         this.report = report;
-        checked.clear();
         fireTableDataChanged();
     }
 
@@ -65,15 +60,13 @@ final class DeclarationCheckTableModel extends AbstractTableModel {
 
     @Override
     public Class<?> getColumnClass(int column) {
-        return column == CHECKED ? Boolean.class : column == ENTITY ? OWLEntity.class : String.class;
+        return column == ENTITY ? OWLEntity.class : String.class;
     }
 
     @Override
     public Object getValueAt(int index, int column) {
         Row row = row(index);
         switch (column) {
-            case CHECKED:
-                return isChecked(index);
             case ISSUE:
                 return row.issue;
             case ENTITY:
@@ -84,50 +77,6 @@ final class DeclarationCheckTableModel extends AbstractTableModel {
                 return row.destinationText;
             default:
                 throw new IndexOutOfBoundsException("Unknown report column: " + column);
-        }
-    }
-
-    @Override
-    public boolean isCellEditable(int row, int column) {
-        return column == CHECKED;
-    }
-
-    @Override
-    public void setValueAt(Object value, int row, int column) {
-        if (column == CHECKED && value instanceof Boolean && checked.get(row) != (Boolean) value) {
-            checked.set(row, (Boolean) value);
-            fireTableCellUpdated(row, CHECKED);
-        }
-    }
-
-    boolean isChecked(int row) {
-        return checked.get(row);
-    }
-
-    int getCheckedRowCount() {
-        return checked.cardinality();
-    }
-
-    /** One notification per gesture segment, rather than a selection rebuild for every row. */
-    void setCheckedRows(int[] rows, boolean value) {
-        int first = getRowCount();
-        int last = -1;
-        for (int row : rows) {
-            if (checked.get(row) != value) {
-                checked.set(row, value);
-                first = Math.min(first, row);
-                last = Math.max(last, row);
-            }
-        }
-        if (last >= 0) {
-            fireTableChanged(new TableModelEvent(this, first, last, CHECKED));
-        }
-    }
-
-    void setAllChecked(boolean value) {
-        if (getRowCount() > 0) {
-            checked.set(0, getRowCount(), value);
-            fireTableChanged(new TableModelEvent(this, 0, getRowCount() - 1, CHECKED));
         }
     }
 
@@ -267,7 +216,6 @@ final class DeclarationCheckTableModel extends AbstractTableModel {
                 }
             });
             setMaxSortKeys(1);
-            setSortable(CHECKED, false);
             setSortKeys(Collections.singletonList(new RowSorter.SortKey(ENTITY, SortOrder.ASCENDING)));
         }
 

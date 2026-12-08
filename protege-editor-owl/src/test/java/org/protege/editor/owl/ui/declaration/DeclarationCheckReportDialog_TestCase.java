@@ -133,52 +133,25 @@ public class DeclarationCheckReportDialog_TestCase {
     }
 
     @Test
-    public void shouldUseCheckboxesForMultipleHighlightsInsteadOfMouseDragging() throws Exception {
+    public void shouldSelectMultipleRowsByNativeDragging() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             dialog.setVisible(true);
             JTable table = findTable(panel);
-            DeclarationCheckTableModel model = (DeclarationCheckTableModel) table.getModel();
             dragBetweenRows(table);
-            assertEquals(1, table.getSelectedRowCount());
-            assertEquals(0, model.getCheckedRowCount());
-            for (int row = 0; row < 2; row++) {
-                int view = table.convertRowIndexToView(row);
-                assertTrue(table.editCellAt(view, table.convertColumnIndexToView(DeclarationCheckTableModel.CHECKED)));
-                ((JCheckBox) table.getEditorComponent()).doClick();
-                if (row == 0) {
-                    dragBetweenRows(table);
-                    assertEquals(0, model.getCheckedRowCount());
-                    assertEquals(1, table.getSelectedRowCount());
-                    assertTrue(table.editCellAt(view, table.convertColumnIndexToView(DeclarationCheckTableModel.CHECKED)));
-                    ((JCheckBox) table.getEditorComponent()).doClick();
-                }
-            }
-            assertEquals(2, model.getCheckedRowCount());
             assertEquals(2, table.getSelectedRowCount());
-            dragBetweenRows(table);
-            assertEquals(0, model.getCheckedRowCount());
-            assertEquals(1, table.getSelectedRowCount());
-            java.awt.Rectangle header = table.getTableHeader().getHeaderRect(
-                    table.convertColumnIndexToView(DeclarationCheckTableModel.CHECKED));
-            table.getTableHeader().dispatchEvent(new MouseEvent(table.getTableHeader(), MouseEvent.MOUSE_CLICKED,
-                    0, 0, header.x + 2, 10, 1, false, MouseEvent.BUTTON1));
-            assertEquals(2, model.getCheckedRowCount());
-            assertEquals(2, table.getSelectedRowCount());
-            table.getTableHeader().dispatchEvent(new MouseEvent(table.getTableHeader(), MouseEvent.MOUSE_CLICKED,
-                    0, 0, header.x + 2, 10, 1, false, MouseEvent.BUTTON1));
-            assertEquals(0, model.getCheckedRowCount());
-            assertEquals(0, table.getSelectedRowCount());
+            assertTrue(findButton(panel, "Use suggested fixes…").isEnabled());
+            assertTrue(findButton(panel, "Choose destinations…").isEnabled());
             assertTrue(dialog.isShowing());
         });
     }
 
     @Test(timeout = 15000)
-    public void shouldSelectRowsAfterCancellingCheckedRepairs() throws Exception {
+    public void shouldSelectRowsAfterCancellingSelectedRepairs() throws Exception {
         assertSelectionAfterAbandoningResolution("Use suggested fixes…", "Cancel");
     }
 
     @Test(timeout = 15000)
-    public void shouldSelectRowsAfterSkippingCheckedDestinations() throws Exception {
+    public void shouldSelectRowsAfterSkippingSelectedDestinations() throws Exception {
         assertSelectionAfterAbandoningResolution("Choose destinations…", "Skip");
     }
 
@@ -203,8 +176,7 @@ public class DeclarationCheckReportDialog_TestCase {
         try {
             SwingUtilities.invokeAndWait(() -> {
                 JTable table = findTable(panel);
-                table.getModel().setValueAt(true, 0, DeclarationCheckTableModel.CHECKED);
-                table.getModel().setValueAt(true, 1, DeclarationCheckTableModel.CHECKED);
+                table.setRowSelectionInterval(0, 1);
                 assertEquals(2, table.getSelectedRowCount());
                 dismissDialogs.start();
                 findButton(panel, action).doClick();
@@ -223,7 +195,7 @@ public class DeclarationCheckReportDialog_TestCase {
             SwingUtilities.invokeAndWait(() -> {
                 JTable table = findTable(panel);
                 DeclarationCheckTableModel model = (DeclarationCheckTableModel) table.getModel();
-                assertEquals(2, model.getCheckedRowCount());
+                assertEquals(2, table.getSelectedRowCount());
                 assertTrue(root.getAxioms(AxiomType.DECLARATION).isEmpty());
                 int view = table.convertRowIndexToView(2);
                 java.awt.Rectangle cell = table.getCellRect(view,
@@ -234,7 +206,6 @@ public class DeclarationCheckReportDialog_TestCase {
                         cell.x + 2, cell.y + 2, 1, false, MouseEvent.BUTTON1));
                 table.dispatchEvent(new MouseEvent(table, MouseEvent.MOUSE_CLICKED, 0, 0,
                         cell.x + 2, cell.y + 2, 1, false, MouseEvent.BUTTON1));
-                assertEquals(0, model.getCheckedRowCount());
                 assertEquals(1, table.getSelectedRowCount());
                 assertEquals(2, table.convertRowIndexToModel(table.getSelectedRow()));
                 assertTrue(dialog.isShowing());
@@ -331,7 +302,37 @@ public class DeclarationCheckReportDialog_TestCase {
     }
 
     @Test
-    public void shouldMatchCheckboxHeaderBackgroundUnderTheSystemLookAndFeel() throws Exception {
+    public void shouldKeepAllActionsAndCloseVisibleWithNormalAndLargeFonts() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            dialog.setVisible(true);
+            for (float size : new float[]{12f, 24f}) {
+                for (String text : new String[]{"Use suggested fixes…", "Choose destinations…",
+                        "Rerun check", "Close"}) {
+                    JButton button = findButton(panel, text);
+                    button.setFont(button.getFont().deriveFont(size));
+                }
+                dialog.pack();
+                dialog.validate();
+                JButton close = findButton(panel, "Close");
+                Container footer = close.getParent().getParent();
+                java.awt.Rectangle closeBounds = SwingUtilities.convertRectangle(close.getParent(), close.getBounds(), footer);
+                for (String text : new String[]{"Use suggested fixes…", "Choose destinations…",
+                        "Rerun check"}) {
+                    JButton button = findButton(panel, text);
+                    java.awt.Rectangle bounds = SwingUtilities.convertRectangle(button.getParent(), button.getBounds(), footer);
+                    assertEquals(text, closeBounds.y, bounds.y);
+                    assertTrue(text, bounds.x + bounds.width <= closeBounds.x);
+                    assertTrue(text, bounds.height >= button.getPreferredSize().height);
+                    assertTrue(text, bounds.y + bounds.height <= footer.getHeight());
+                }
+                assertEquals(500, panel.getPreferredSize().height);
+                assertTrue(dialog.isResizable());
+            }
+        });
+    }
+
+    @Test
+    public void shouldRetainNativeHeaderBackgroundUnderTheSystemLookAndFeel() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             LookAndFeel original = UIManager.getLookAndFeel();
             try {
@@ -343,9 +344,13 @@ public class DeclarationCheckReportDialog_TestCase {
                 table.doLayout();
                 table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
                 // Compare equal-sized native cells: Aqua bevel shading varies slightly with width.
-                table.getColumnModel().getColumn(DeclarationCheckTableModel.ISSUE).setWidth(
-                        table.getColumnModel().getColumn(DeclarationCheckTableModel.CHECKED).getWidth());
+                table.getColumnModel().getColumn(DeclarationCheckTableModel.ACTION).setWidth(
+                        table.getColumnModel().getColumn(DeclarationCheckTableModel.ISSUE).getWidth());
                 table.getColumnModel().getColumn(DeclarationCheckTableModel.ISSUE).setHeaderValue("");
+                table.getColumnModel().getColumn(DeclarationCheckTableModel.ACTION).setHeaderValue("");
+                for (int column = 0; column < table.getColumnCount(); column++) {
+                    assertNull(table.getColumnModel().getColumn(column).getHeaderRenderer());
+                }
                 table.getTableHeader().setSize(1000, 28);
                 BufferedImage image = new BufferedImage(1000, 28, BufferedImage.TYPE_INT_RGB);
                 Graphics2D graphics = image.createGraphics();
@@ -354,7 +359,7 @@ public class DeclarationCheckReportDialog_TestCase {
                 } finally {
                     graphics.dispose();
                 }
-                int normal = table.getTableHeader().getHeaderRect(DeclarationCheckTableModel.ISSUE).x + 5;
+                int normal = table.getTableHeader().getHeaderRect(DeclarationCheckTableModel.ACTION).x + 5;
                 for (int y = 6; y < 22; y++) {
                     assertEquals("Header background at y=" + y, image.getRGB(normal, y), image.getRGB(5, y));
                 }

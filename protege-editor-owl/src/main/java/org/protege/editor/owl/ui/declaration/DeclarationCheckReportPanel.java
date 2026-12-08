@@ -42,9 +42,6 @@ public final class DeclarationCheckReportPanel extends JPanel {
     };
     private final JTable table;
     private DeclarationResolutionActions resolutionActions;
-    private DeclarationCheckboxGestures checkboxGestures;
-    private boolean synchronizingChecks;
-    private boolean sortingRows;
 
     private DeclarationCheckReportPanel(OWLEditorKit owlEditorKit,
                                         DeclarationCheckTableModel.ReportData report) {
@@ -62,7 +59,7 @@ public final class DeclarationCheckReportPanel extends JPanel {
         this(entityRenderer, entity -> entity.getIRI().getShortForm(), report);
     }
 
-    /** Checking and sort keys are precomputed; selected names use the current entity rendering. */
+    /** Sort keys are precomputed; selected names use the current entity rendering. */
     DeclarationCheckReportPanel(ListCellRenderer<? super OWLEntity> entityRenderer,
                                 Function<OWLEntity, String> entityRendering,
                                 DeclarationCheckTableModel.ReportData report) {
@@ -73,52 +70,8 @@ public final class DeclarationCheckReportPanel extends JPanel {
         table = new JTable(model) {
             @Override
             public void sorterChanged(RowSorterEvent event) {
-                if (checkboxGestures != null) {
-                    checkboxGestures.stopDragging();
-                }
-                sortingRows = true;
-                try {
-                    super.sorterChanged(event);
-                } finally {
-                    sortingRows = false;
-                }
-                if (table != null && model.getCheckedRowCount() > 0) {
-                    synchronizeCheckedSelection();
-                }
+                super.sorterChanged(event);
                 updateDetails();
-            }
-
-            @Override
-            public void changeSelection(int row, int column, boolean toggle, boolean extend) {
-                if (!synchronizingChecks && !sortingRows && checkboxGestures != null
-                        && column >= 0 && convertColumnIndexToModel(column) != DeclarationCheckTableModel.CHECKED) {
-                    checkboxGestures.reset();
-                }
-                if (!synchronizingChecks && !sortingRows && model.getCheckedRowCount() > 0) {
-                    if (column >= 0 && convertColumnIndexToModel(column) == DeclarationCheckTableModel.CHECKED) {
-                        return;
-                    }
-                    model.setAllChecked(false);
-                }
-                super.changeSelection(row, column, false, false);
-            }
-
-            @Override
-            protected void processMouseEvent(MouseEvent event) {
-                if (checkboxGestures != null && checkboxGestures.mouseEvent(event)) {
-                    event.consume();
-                    return;
-                }
-                super.processMouseEvent(event);
-            }
-
-            @Override
-            protected void processMouseMotionEvent(MouseEvent event) {
-                if (checkboxGestures != null && checkboxGestures.mouseMotionEvent(event)) {
-                    event.consume();
-                    return;
-                }
-                super.processMouseMotionEvent(event);
             }
 
             @Override
@@ -137,8 +90,11 @@ public final class DeclarationCheckReportPanel extends JPanel {
                 return column == DeclarationCheckTableModel.ENTITY ? row.entityIri : row.detail;
             }
         };
-        checkboxGestures = new DeclarationCheckboxGestures(table, model);
-        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+        // Keep native JTable range/toggle/drag behavior and expose Select All on both platforms.
+        InputMap keys = table.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
+        keys.put(KeyStroke.getKeyStroke("ctrl A"), "selectAll");
+        keys.put(KeyStroke.getKeyStroke("meta A"), "selectAll");
         table.setRowSorter(new DeclarationCheckTableModel.Sorter(model) {
             @Override
             public void toggleSortOrder(int column) {
@@ -169,70 +125,12 @@ public final class DeclarationCheckReportPanel extends JPanel {
                 return column == DeclarationCheckTableModel.ACTION ? "Sort Add or Move suggestions." : null;
             }
         });
-        int[] widths = {36, 95, 220, 65, 400};
+        int[] widths = {95, 220, 65, 400};
         for (int i = 0; i < widths.length; i++) {
             table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         }
-        table.getColumnModel().getColumn(DeclarationCheckTableModel.CHECKED).setMinWidth(28);
-        table.getColumnModel().getColumn(DeclarationCheckTableModel.CHECKED).setMaxWidth(40);
-        JCheckBox checkAll = new JCheckBox();
-        checkAll.setHorizontalAlignment(SwingConstants.CENTER);
-        checkAll.setOpaque(false);
-        checkAll.setContentAreaFilled(false);
-        checkAll.setBorderPainted(false);
-        checkAll.getAccessibleContext().setAccessibleName("Check all declaration issues");
-        CellRendererPane headerPainter = new CellRendererPane();
-        JPanel checkHeader = new JPanel(new BorderLayout()) {
-            @Override
-            protected void paintComponent(Graphics graphics) {
-                Component background = table.getTableHeader().getDefaultRenderer().getTableCellRendererComponent(
-                        table, "", false, false, -1,
-                        table.convertColumnIndexToView(DeclarationCheckTableModel.CHECKED));
-                headerPainter.paintComponent(graphics, background, this, 0, 0, getWidth(), getHeight(), true);
-            }
-        };
-        // Native header renderers use their parent's color/opacity to preserve themed painting.
-        checkHeader.setOpaque(true);
-        checkHeader.add(checkAll, BorderLayout.CENTER);
-        checkHeader.add(headerPainter, BorderLayout.SOUTH);
-        checkHeader.getAccessibleContext().setAccessibleName("Check all declaration issues");
-        table.getColumnModel().getColumn(DeclarationCheckTableModel.CHECKED).setHeaderRenderer(
-                (view, value, selected, focused, row, column) -> {
-                    boolean all = model.getRowCount() > 0 && model.getCheckedRowCount() == model.getRowCount();
-                    checkAll.setSelected(all);
-                    checkAll.putClientProperty("JButton.selectedState",
-                            model.getCheckedRowCount() > 0 && !all ? "indeterminate" : null);
-                    checkAll.setEnabled(table.isEnabled() && table.getTableHeader().isEnabled()
-                            && model.getRowCount() > 0);
-                    checkAll.setBackground(table.getTableHeader().getBackground());
-                    checkHeader.setBackground(table.getTableHeader().getBackground());
-                    return checkHeader;
-                });
-        table.getTableHeader().addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent event) {
-                int column = table.getTableHeader().columnAtPoint(event.getPoint());
-                if (SwingUtilities.isLeftMouseButton(event) && event.getClickCount() == 1
-                        && table.isEnabled() && table.getTableHeader().isEnabled() && column >= 0
-                        && table.convertColumnIndexToModel(column) == DeclarationCheckTableModel.CHECKED) {
-                    if (table.isEditing()) {
-                        table.getCellEditor().stopCellEditing();
-                    }
-                    checkboxGestures.reset();
-                    model.setAllChecked(model.getCheckedRowCount() != model.getRowCount());
-                }
-            }
-        });
-        model.addTableModelListener(event -> {
-            synchronizeCheckedSelection();
-            table.getTableHeader().repaint();
-        });
         table.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) {
-                if (!synchronizingChecks && !sortingRows && model.getCheckedRowCount() > 0
-                        && !selectionMatchesChecks()) {
-                    synchronizeCheckedSelection();
-                }
                 updateDetails();
             }
         });
@@ -245,51 +143,6 @@ public final class DeclarationCheckReportPanel extends JPanel {
         results.add(ComponentFactory.createScrollPane(details), BorderLayout.SOUTH);
         add(results, BorderLayout.CENTER);
         setReport(report);
-    }
-
-    private boolean selectionMatchesChecks() {
-        if (table.getSelectedRowCount() != model.getCheckedRowCount()) {
-            return false;
-        }
-        for (int viewRow : table.getSelectedRows()) {
-            if (!model.isChecked(table.convertRowIndexToModel(viewRow))) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /** Checked model rows own multi-selection; an unchecked report uses ordinary single selection. */
-    private void synchronizeCheckedSelection() {
-        synchronizingChecks = true;
-        ListSelectionModel selection = table.getSelectionModel();
-        selection.setValueIsAdjusting(true);
-        try {
-            table.clearSelection();
-            table.setSelectionMode(model.getCheckedRowCount() > 0
-                    ? ListSelectionModel.MULTIPLE_INTERVAL_SELECTION : ListSelectionModel.SINGLE_SELECTION);
-            int start = -1;
-            for (int viewRow = 0; viewRow < table.getRowCount(); viewRow++) {
-                boolean checked = model.isChecked(table.convertRowIndexToModel(viewRow));
-                if (checked && start < 0) {
-                    start = viewRow;
-                } else if (!checked && start >= 0) {
-                    selection.addSelectionInterval(start, viewRow - 1);
-                    start = -1;
-                }
-            }
-            if (start >= 0) {
-                selection.addSelectionInterval(start, table.getRowCount() - 1);
-            }
-            if (model.getCheckedRowCount() == 0) {
-                selection.setAnchorSelectionIndex(-1);
-                selection.setLeadSelectionIndex(-1);
-            }
-        } finally {
-            selection.setValueIsAdjusting(false);
-            synchronizingChecks = false;
-        }
-        updateDetails();
     }
 
     void setReport(DeclarationCheckTableModel.ReportData report) {
@@ -404,8 +257,7 @@ public final class DeclarationCheckReportPanel extends JPanel {
                 }
                 int viewRow = table.rowAtPoint(event.getPoint());
                 int viewColumn = table.columnAtPoint(event.getPoint());
-                if (viewRow < 0 || viewColumn < 0
-                        || table.convertColumnIndexToModel(viewColumn) == DeclarationCheckTableModel.CHECKED) {
+                if (viewRow < 0 || viewColumn < 0) {
                     return;
                 }
                 OWLEntity entity = model.row(table.convertRowIndexToModel(viewRow)).entity;
