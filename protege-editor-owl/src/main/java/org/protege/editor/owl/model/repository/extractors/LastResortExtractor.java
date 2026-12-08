@@ -19,22 +19,35 @@ public class LastResortExtractor implements OntologyIdExtractor {
     private Logger log = LoggerFactory.getLogger(LastResortExtractor.class);
 
     public Optional<OWLOntologyID> getOntologyId(URI location) {
+        SkipImports configuration = new SkipImports();
+        Optional<OWLOntologyID> id = load(location, configuration);
+        if (!id.isPresent() && configuration.skippedImport) {
+            // The Manchester parser needs the imported ontology to resolve entity names.
+            return load(location, new OWLOntologyLoaderConfiguration());
+        }
+        return id;
+    }
+
+    private Optional<OWLOntologyID> load(URI location, OWLOntologyLoaderConfiguration configuration) {
         OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
-        // The document declares its own ID. Its imports may only resolve in the editor's catalog.
-        OWLOntologyLoaderConfiguration configuration = new OWLOntologyLoaderConfiguration() {
-            @Override
-            public boolean isIgnoredImport(IRI iri) {
-                return true;
-            }
-        };
         try {
             OWLOntology ontology = manager.loadOntologyFromOntologyDocument(
                     new IRIDocumentSource(IRI.create(location)), configuration);
             return Optional.of(ontology.getOntologyID());
         }
-        catch (OWLOntologyCreationException | RuntimeException e) {
+        catch (OWLOntologyCreationException | RuntimeException | AssertionError e) {
             log.info("Exception caught trying to get ontology id for " + location, e);
             return Optional.absent();
+        }
+    }
+
+    private static class SkipImports extends OWLOntologyLoaderConfiguration {
+        private boolean skippedImport;
+
+        @Override
+        public boolean isIgnoredImport(IRI iri) {
+            skippedImport = true;
+            return true;
         }
     }
 }

@@ -49,6 +49,36 @@ public class MasterOntologyIDExtractorTest {
     }
 
     @Test
+    public void readsManchesterIdWithReachableImport() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        String parent = "http://127.0.0.1:" + server.getAddress().getPort() + "/parent";
+        String rdf = "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" "
+                + "xmlns:owl=\"http://www.w3.org/2002/07/owl#\">"
+                + "<owl:Ontology rdf:about=\"" + parent + "\"/></rdf:RDF>";
+        byte[] document = rdf.getBytes(StandardCharsets.UTF_8);
+        server.createContext("/parent", exchange -> {
+            try {
+                exchange.getResponseHeaders().set("Content-Type", "application/rdf+xml");
+                exchange.sendResponseHeaders(200, document.length);
+                exchange.getResponseBody().write(document);
+            } finally {
+                exchange.close();
+            }
+        });
+        server.start();
+        try {
+            File child = folder.newFile("child.omn");
+            String manchester = "Ontology: <urn:test:child>\nImport: <" + parent + ">\n";
+            Files.write(child.toPath(), manchester.getBytes(StandardCharsets.UTF_8));
+
+            OWLOntologyID id = new MasterOntologyIDExtractor().getOntologyId(child.toURI()).get();
+            assertEquals(IRI.create("urn:test:child"), id.getOntologyIRI().get());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     public void returnsAbsentForMissingFile() {
         File missing = new File(folder.getRoot(), "missing.ttl");
         assertFalse(new MasterOntologyIDExtractor().getOntologyId(missing.toURI()).isPresent());
