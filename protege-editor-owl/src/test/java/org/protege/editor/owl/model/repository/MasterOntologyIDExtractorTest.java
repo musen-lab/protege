@@ -1,0 +1,56 @@
+package org.protege.editor.owl.model.repository;
+
+import com.sun.net.httpserver.HttpServer;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import org.semanticweb.owlapi.model.IRI;
+import org.semanticweb.owlapi.model.OWLOntologyID;
+
+import java.io.File;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+
+public class MasterOntologyIDExtractorTest {
+
+    @Rule
+    public TemporaryFolder folder = new TemporaryFolder();
+
+    @Test
+    public void readsVersionedTurtleIdWithoutRequestingImports() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicInteger requests = new AtomicInteger();
+        server.createContext("/parent", exchange -> {
+            requests.incrementAndGet();
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            String parent = "http://127.0.0.1:" + server.getAddress().getPort() + "/parent";
+            String turtle = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n"
+                    + "<urn:test:child> a owl:Ontology ; owl:versionIRI <urn:test:v1> ; "
+                    + "owl:imports <" + parent + "> .";
+            File child = folder.newFile("child.ttl");
+            Files.write(child.toPath(), turtle.getBytes(StandardCharsets.UTF_8));
+
+            OWLOntologyID id = new MasterOntologyIDExtractor().getOntologyId(child.toURI()).get();
+            assertEquals(IRI.create("urn:test:child"), id.getOntologyIRI().get());
+            assertEquals(IRI.create("urn:test:v1"), id.getVersionIRI().get());
+            assertEquals(0, requests.get());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    public void returnsAbsentForMissingFile() {
+        File missing = new File(folder.getRoot(), "missing.ttl");
+        assertFalse(new MasterOntologyIDExtractor().getOntologyId(missing.toURI()).isPresent());
+    }
+}
