@@ -2,8 +2,8 @@
 
 [Back to the developer guide](../README.md)
 
-The registry connects callers to tools. The tool author decides what the query
-means and describes those choices in the tool and argument descriptions.
+The registry exposes tool definitions for discovery, not execution. The tool author
+decides what the query means and describes those choices in the tool and argument descriptions.
 
 ## Choose the ontology and import scope
 
@@ -61,23 +61,15 @@ A result limit bounds what is returned. It does not guarantee a fast query or
 replace an execution timeout. The counts example returns two numbers, so it does
 not need a list limit.
 
-## Use the current execution safeguards
+## Execution responsibilities
 
-| Concern | Current behavior and the caller's responsibility |
-| --- | --- |
-| Input checks | The JSON service applies defaults and validates input before invoking a tool. Direct Java calls check the declared type only. Tools still check query-specific conditions. |
-| Failures | Use `AgentToolException` for expected failures with messages suitable for the caller. Unexpected errors are logged and returned with a diagnostic reference. See [failure handling](tool-contract.md#validation-and-failures). |
-| Execution thread | Calls run on the caller's thread. Obtain the window's services on Swing's thread, then run expensive calls on a worker thread. Update UI components on Swing's thread. |
-| Concurrent calls | Calls can overlap on the same tool. Keep per-call data in local variables and protect any mutable state shared by calls. |
-| Time limit | There is no built-in timeout or configured maximum duration. A caller stopping its wait does not prove the tool stopped. |
-| Cancellation | There is no cancellation API. `INTERRUPTED` reports an actual `InterruptedException`; it does not guarantee that external work or resources have stopped. |
-| Window closure | New calls are rejected. Running calls are not cancelled; their tools are disposed after the calls finish. |
+The registry and JSON service no longer execute tools. A caller that owns a tool
+instance must handle argument validation, exceptions, execution threads, concurrent
+access, cancellation, and lifecycle coordination itself. The discovery services
+provide no timeout, exception-to-result conversion, or in-flight-call tracking.
+Window closure disposes registered tools immediately rather than deferring disposal
+until externally invoked calls finish.
 
-Release resources acquired for a call in `finally` or try-with-resources. Do not
-wait for tool disposal to close per-call files or connections. Do not swallow
-`InterruptedException`; let it propagate so the registry can report it and
-restore the thread's interrupt flag.
-
-The [example menu action](../../protege-ai-example/src/main/java/org/protege/ai/example/RunExampleToolsAction.java)
-shows worker-thread execution and UI updates. Closing its window suppresses the
-pending results dialog; it does not stop a tool already running.
+Keep expensive calls off Swing's thread and update UI components on Swing's thread.
+Release per-call resources in `finally` or try-with-resources. Do not wait for tool
+disposal to close per-call files or connections, or swallow `InterruptedException`.

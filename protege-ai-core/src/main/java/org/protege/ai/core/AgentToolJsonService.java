@@ -5,12 +5,9 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import org.protege.ai.api.AgentToolDefinition;
-import org.protege.ai.api.AgentToolResult;
 import org.protege.ai.api.AgentToolSchemas;
 import org.protege.ai.api.AgentToolSource;
 import org.protege.ai.api.JsonToolService;
-import org.protege.ai.api.ToolExecutionResult;
-import org.protege.ai.api.ToolFailure;
 import org.protege.editor.core.Disposable;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.OWLDataFactory;
@@ -21,9 +18,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
-import static org.protege.ai.api.ToolStatus.INVALID_INPUT;
-
-/** Owns JSON contracts for one registry, using the registry's managed execution path. */
+/** Owns JSON contracts for one registry. */
 public final class AgentToolJsonService implements JsonToolService, Disposable {
     private final ObjectMapper catalogMapper = JsonMapper.builder()
             .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
@@ -74,23 +69,7 @@ public final class AgentToolJsonService implements JsonToolService, Disposable {
     }
 
     @Override
-    public AgentToolResult execute(String name, String inputJson) {
-        if (inputJson == null) {
-            return new ToolFailure(INVALID_INPUT, "Tool input must not be null");
-        }
-        ToolExecutionResult result = registry.execute(name,
-                definition -> codecs.get(definition.name()).readArguments(inputJson),
-                (definition, value) -> new AgentToolResult.Success<>(value,
-                        codecs.get(definition.name()).writeResult(value)));
-        if (result instanceof ToolFailure failure) {
-            return failure;
-        }
-        return (AgentToolResult) ((ToolExecutionResult.Success<?>) result).value();
-    }
-
-    @Override
     public void dispose() {
         registry.dispose();
-        // Running calls still need their codecs. They are released with this service, not during window closure.
     }
 }

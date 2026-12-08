@@ -13,9 +13,7 @@ import org.protege.editor.core.editorkit.plugin.EditorKitHookPluginImpl;
 import org.protege.editor.owl.OWLEditorKit;
 import org.protege.editor.owl.model.OWLModelManager;
 import org.semanticweb.owlapi.apibinding.OWLManager;
-import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLClass;
-import org.semanticweb.owlapi.model.OWLDataFactory;
 import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
@@ -25,7 +23,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
-import static org.protege.ai.api.ToolStatus.*;
 
 public class AgentToolPluginTest {
 
@@ -52,27 +49,6 @@ public class AgentToolPluginTest {
         }
         public AgentTool<OWLClass, OWLClass> createTool(OWLEditorKit kit) {
             return new ToolStub<>(getDefinition(), input -> input);
-        }
-    }
-
-    @Test
-    public void jsonServiceUsesTheWindowsDataFactoryForClassArguments() throws Exception {
-        var kit = editorKit();
-        var factory = mock(OWLDataFactory.class);
-        var iri = IRI.create("https://example.org/Pizza");
-        var owlClass = OWLManager.getOWLDataFactory().getOWLClass(iri);
-        when(factory.getOWLClass(iri)).thenReturn(owlClass);
-        when(kit.getOWLModelManager().getOWLDataFactory()).thenReturn(factory);
-        var extension = TestPluginRuntime.extension("test.owlClass", ClassFactory.class.getName());
-        try (var runtime = new TestPluginRuntime(extension)) {
-            var registry = AgentToolServices.getRegistry(kit);
-            try {
-                var result = AgentToolServices.getJsonTools(kit).execute("class_reference", "\"https://example.org/Pizza\"");
-                assertEquals(SUCCESS, result.status());
-                verify(factory).getOWLClass(iri);
-            } finally {
-                registry.dispose();
-            }
         }
     }
 
@@ -163,7 +139,7 @@ public class AgentToolPluginTest {
             assertEquals(0, TestFactory.disposed.get());
             kit.dispose();
             assertEquals(1, TestFactory.disposed.get());
-            assertEquals(REGISTRY_CLOSED, registry.execute("test_tool", "input").status());
+            assertTrue(registry.listTools().isEmpty());
             registry.dispose();
             assertEquals(1, TestFactory.disposed.get());
         }

@@ -1,8 +1,7 @@
 # Example tool plugin
 
-This plugin adds two tools to each ontology window. It has no agent or chat of
-its own. A **Tools → Run example tools...** menu item lets you try both tools
-without a model or API key. The plugin is not bundled with the desktop application.
+This plugin adds two tools to each ontology window. It has no agent, chat, or
+execution menu of its own. The plugin is not bundled with the desktop application.
 
 | Tool | What it does |
 | --- | --- |
@@ -84,70 +83,22 @@ Then launch from the repository root:
 
 Keep the terminal open while Protégé runs. Startup messages appear there.
 
-## Try the tools
+## Discover the tools
 
-1. In the desktop application you just launched, open an ontology with **File → Open**.
-   You can use `protege-editor-owl/src/test/resources/ontologies/pizza.owl` from this repository.
-2. Choose **Tools → Run example tools...**.
-3. In the results window, check that both tools report `SUCCESS`. Each shows its
-   input JSON, Java result, and result JSON. The counts describe the active
-   ontology, excluding imports. The class reference returns the fixed IRI
-   `https://example.org/Pizza`; that class need not exist in your ontology.
-
-Neither tool changes the ontology. You can also run them on a new, empty ontology;
-the counts will be zero. If a tool fails, its status and message appear in the
-results window.
-
-The [menu action](src/main/java/org/protege/ai/example/RunExampleToolsAction.java)
-obtains the window's JSON service and calls both tools by name on a worker thread.
-It uses the tools discovered by the registry, rather than constructing them itself.
-
-## Call tools from your own plugin
-
-The Java snippets below belong in an agent or other plugin with access to an
-`OWLEditorKit`. They are not commands to paste into a terminal. The caller needs
-`protege-ai-api` for the interfaces and `protege-ai-core` for `AgentToolServices`.
-
-Obtain the JSON service on the Swing thread and keep it for later calls:
+With access to an `OWLEditorKit`, obtain the services on the Swing thread:
 
 ```java
+ToolRegistry registry = AgentToolServices.getRegistry(editorKit);
 JsonToolService jsonTools = AgentToolServices.getJsonTools(editorKit);
+var definitions = registry.listTools();
+String catalog = jsonTools.exportDefinitions();
 ```
 
-Calls run on the caller's thread. Use a worker thread for expensive work.
-
-**Count ontology content:**
-
-```java
-AgentToolResult counts = jsonTools.execute("example_ontology_counts", "{}");
-```
-
-On success, `counts.content()` is JSON such as
-`{"classCount":98,"axiomCount":930}`. The values depend on the active ontology.
-Changing the active ontology changes the next call's target.
-
-**Convert a class reference:**
-
-```java
-AgentToolResult result = jsonTools.execute("example_class_reference",
-        "\"https://example.org/Pizza\"");
-
-if (result instanceof AgentToolResult.Success<?> success) {
-    OWLClass owlClass = OWLClass.class.cast(success.value());
-    String json = success.json();
-}
-```
-
-The result contains an `OWLClass` and the JSON string `"https://example.org/Pizza"`.
-The tool does not check whether that class exists or change the ontology.
-Relative IRIs such as `"Pizza"` fail validation.
-
-Failed calls return `ToolFailure` with a status, code, message, and field
-details where available. Tools report expected failures by throwing
-`AgentToolException`, for example when a required reasoner is unavailable.
-Unexpected exception messages stay in the application log. Treat
-successful result objects as read-only. See the [registry guide](../protege-ai-core/README.md)
-for threading and lifecycle rules.
+The registry and JSON service no longer expose execution methods. The example
+execution menu has been removed. Tool implementations retain their Java `execute`
+methods; the automated tests call owned tool instances directly. Neither tool
+changes the ontology. See the [registry guide](../protege-ai-core/README.md) for
+current discovery and lifecycle behavior.
 
 ## Use this plugin as a starting point
 
@@ -158,7 +109,6 @@ for threading and lifecycle rules.
 | [OntologyCountsTool](src/main/java/org/protege/ai/example/OntologyCountsTool.java) | A tool that looks up the active ontology once per call. |
 | [OntologyCountsToolFactory](src/main/java/org/protege/ai/example/OntologyCountsToolFactory.java) | Passing a dependency from the editor kit into a tool. |
 | [plugin.xml](src/main/resources/plugin.xml) | One extension entry per tool, each pointing to its factory. |
-| [RunExampleToolsAction](src/main/java/org/protege/ai/example/RunExampleToolsAction.java) | Calling registered tools from a menu and showing their results. Optional for tools used only by an agent. |
 
 The factory and tool return the same definition. Core handles JSON and generates
 the schemas. Tool authors supply ordinary Java argument and result types.
@@ -173,7 +123,5 @@ After building, run this from the repository root:
 mvn -pl protege-ai-example test
 ```
 
-The tests run without a window. They check ontology switching, class conversion,
-and the menu's calls and result text, including a missing tool. They also verify
-that the calls leave Pizza's axioms unchanged. Opening the menu and results window
-is covered by the manual steps above.
+The tests run without a window. They check metadata, ontology switching, and direct
+Java tool results, including that class reference calls leave Pizza's axioms unchanged.
