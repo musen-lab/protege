@@ -95,6 +95,7 @@ public class AddImportsStrategy {
             if (!man.contains(importParameters.getOntologyID())) {
                 try {
                     OWLOntologyManager loadingManager = OntologyManagerFactory.createManager();
+                    loadingManager.getIRIMappers().add(new AutoMappedRepositoryIRIMapper(catalogManager, physicalLocation));
                     loadingManager.getIRIMappers()
                             .add(man.getIRIMappers());
                     ProgressDialogOntologyLoaderListener listener = new ProgressDialogOntologyLoaderListener(dlg, logger);
@@ -122,15 +123,25 @@ public class AddImportsStrategy {
                             continue;
                         }
                     }
+                } catch (UnloadableImportException e) {
+                    showLoadError("Could not load " + physicalLocation + " because its import "
+                            + e.getImportsDeclaration().getIRI() + " could not be loaded.", e);
+                    continue;
                 } catch (OWLOntologyCreationException e) {
-                    logger.error("There was a problem loading the ontology from {}.  Error: {}", importedOntologyDocumentIRI, e.getMessage(), e);
-                    JOptionPane.showMessageDialog(editorKit.getOWLWorkspace(), "An error occurred whilst the ontology at " + importedOntologyDocumentIRI + " was being loaded.", "Error loading ontology", JOptionPane.ERROR_MESSAGE);
+                    showLoadError("Could not load the ontology at " + physicalLocation, e);
+                    continue;
                 }
             }
             changes.add(new AddImport(toOntology, decl));
             logger.info(LogBanner.end());
         }
         return changes;
+    }
+
+    private void showLoadError(String message, Exception cause) {
+        logger.error(message, cause);
+        SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(editorKit.getOWLWorkspace(),
+                message, "Error loading ontology", JOptionPane.ERROR_MESSAGE));
     }
 
     private static boolean willRedirectTotheWrongPlace(OntologyCatalogManager catalogManager, IRI importLocation, URI physicalLocation) {
