@@ -36,6 +36,7 @@ public class LastResortExtractor implements OntologyIdExtractor {
             return Optional.of(ontology.getOntologyID());
         }
         catch (OWLOntologyCreationException | RuntimeException | AssertionError e) {
+            // With assertions enabled, the Manchester parser throws AssertionError for a skipped import.
             log.info("Exception caught trying to get ontology id for " + location, e);
             return Optional.absent();
         }
