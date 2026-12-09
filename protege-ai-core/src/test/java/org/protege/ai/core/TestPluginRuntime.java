@@ -19,12 +19,19 @@ import static org.mockito.Mockito.*;
 final class TestPluginRuntime implements AutoCloseable {
 
     TestPluginRuntime(IExtension... extensions) throws Exception {
+        this(extensions, new IExtension[0]);
+    }
+
+    TestPluginRuntime(IExtension[] extensions, IExtension[] hooks) throws Exception {
         BundleContext context = mock(BundleContext.class);
         when(context.createFilter(anyString())).thenAnswer(call -> FrameworkUtil.createFilter(call.getArgument(0)));
         IExtensionRegistry registry = mock(IExtensionRegistry.class);
         IExtensionPoint point = mock(IExtensionPoint.class);
         when(registry.getExtensionPoint("org.protege.ai.core", "AgentTool")).thenReturn(point);
         when(point.getExtensions()).thenReturn(extensions);
+        IExtensionPoint hookPoint = mock(IExtensionPoint.class);
+        when(registry.getExtensionPoint("org.protege.editor.core.application", "EditorKitHook")).thenReturn(hookPoint);
+        when(hookPoint.getExtensions()).thenReturn(hooks);
         service(context, IExtensionRegistry.class, registry);
 
         PackageAdmin packages = mock(PackageAdmin.class);
@@ -44,6 +51,10 @@ final class TestPluginRuntime implements AutoCloseable {
     }
 
     static IExtension extension(String id, String factoryClass) {
+        return extension(id, factoryClass, null);
+    }
+
+    static IExtension extension(String id, String factoryClass, String editorKitId) {
         IExtension extension = mock(IExtension.class);
         IContributor contributor = mock(IContributor.class);
         when(contributor.getName()).thenReturn("test.plugin");
@@ -52,7 +63,14 @@ final class TestPluginRuntime implements AutoCloseable {
         IConfigurationElement element = mock(IConfigurationElement.class);
         when(element.getName()).thenReturn("class");
         when(element.getAttribute("value")).thenReturn(factoryClass);
-        when(extension.getConfigurationElements()).thenReturn(new IConfigurationElement[]{element});
+        if (editorKitId == null) {
+            when(extension.getConfigurationElements()).thenReturn(new IConfigurationElement[]{element});
+        } else {
+            IConfigurationElement kitElement = mock(IConfigurationElement.class);
+            when(kitElement.getName()).thenReturn("editorKitId");
+            when(kitElement.getAttribute("value")).thenReturn(editorKitId);
+            when(extension.getConfigurationElements()).thenReturn(new IConfigurationElement[]{element, kitElement});
+        }
         return extension;
     }
 

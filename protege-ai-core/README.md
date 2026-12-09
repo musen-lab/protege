@@ -44,9 +44,11 @@ returning a tool, the factory must clean up partially acquired resources itself.
 Factories have no managed lifecycle: do not retain owned resources on them.
 Shared services are borrowed and must not be disposed by tools.
 
-Keep creation, metadata access, and `initialise()` quick; an ontology may not be
-loaded yet. Supply a live ontology lookup rather than capturing the current
-ontology in the factory. See [Writing an ontology tool](docs/ontology-tools.md).
+Keep creation, metadata access, and `initialise()` quick: tools load synchronously
+on the UI thread while each ontology window starts. An ontology may not be loaded
+yet. Supply a live ontology lookup rather than capturing the current ontology in
+the factory. Defer network calls, large indexes, and model loading until execution
+on a worker thread. See [Writing an ontology tool](docs/ontology-tools.md).
 
 ## Discover tools
 
@@ -55,9 +57,15 @@ The loader creates it with the owning editor kit; it loads the contributed facto
 and creates configured tool instances. The registry and JSON service accept these
 descriptors directly. There is no separate source interface or descriptor implementation class.
 
-Obtain the services on the Swing thread, normally in a hook's `initialise()`, and
-keep the references. The editor kit stores them in the model manager's
-unsynchronized map, which Protégé writes on the Swing thread.
+Obtain the existing services on the Swing thread after the registry hook has
+started, and keep the references. Getters never create a registry; access before
+startup or after disposal throws an exception. Hook ordering is unspecified, so
+another hook must not assume this one has already run. Agent/UI interaction after
+window startup can use the populated registry. Tool startup callbacks may retrieve
+the same registry while its catalog is still being populated.
+
+The editor kit stores the registry in the model manager's unsynchronized map,
+which Protégé writes on the Swing thread.
 
 ```java
 ToolRegistry registry = AgentToolServices.getRegistry(editorKit);
@@ -85,19 +93,32 @@ execution, argument handling, errors, threading, and lifecycle coordination.
 
 ## Lifetime
 
-- A window hook creates its registry and JSON service. Either getter also creates
-  the pair if called before the hook.
+- `AgentToolRegistry` is itself an `OWLEditorKitHook`. Protégé constructs it,
+  injects the editor kit, and calls `initialise()` during window startup. There is
+  no separate initializer or lazy-creation path.
+- The registry creates its JSON companion before loading tools. It publishes
+  itself under its hook extension ID before tool callbacks; framework storage
+  later uses that same key and instance. The JSON companion borrows this registry
+  and cannot independently close it.
+- JSON schema/default validation still happens before tool initialization; the
+  converter refactor is separate from this lifecycle change.
 - The host loads each factory through its contributing bundle and passes the
   owning editor kit to `createTool`. It validates the returned tool's metadata,
   then calls `initialise()`. The factory is cached per descriptor/window; every
   creation must return a fresh tool.
 - Changing the active ontology does not recreate the registry or tools.
-- Closing the window disposes registered tools once, in reverse registration order,
-  and clears discovery results. Registration after disposal is rejected.
+- Closing the window disposes the registry hook and its tools once, in reverse
+  registration order, and clears discovery results. Registration after disposal
+  is rejected. Getters do not recreate a closed registry.
 - There is no in-flight-call tracking or deferred disposal. Do not assume window
   closure waits for externally invoked tools.
 - Each window has its own tool instances. Keep window-specific state
   in instance fields rather than static fields.
+
+The iterable registry/JSON-service constructors remain available for standalone
+use and tests. A standalone JSON service owns and disposes its registry; it is not
+installed as a desktop hook. A no-argument registry instead requires hook setup
+and initialization before accepting registration.
 
 Plugin changes take effect in new windows. There is no live registry refresh.
 Scheduling, timeouts, cancellation, rollback, and ontology editing are outside this registry.

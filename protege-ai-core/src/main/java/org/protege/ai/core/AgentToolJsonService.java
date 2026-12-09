@@ -26,6 +26,7 @@ public final class AgentToolJsonService implements JsonToolService, Disposable {
     private final Map<String, ToolJsonCodec<?, ?>> codecs = new ConcurrentHashMap<>();
     private final OWLDataFactory dataFactory;
     private final AgentToolRegistry registry;
+    private final boolean ownsRegistry;
 
     public AgentToolJsonService(Iterable<? extends AgentToolPlugin<?, ?>> plugins) {
         this(plugins, OWLManager.getOWLDataFactory());
@@ -34,14 +35,22 @@ public final class AgentToolJsonService implements JsonToolService, Disposable {
     public AgentToolJsonService(Iterable<? extends AgentToolPlugin<?, ?>> plugins, OWLDataFactory dataFactory) {
         this.dataFactory = Objects.requireNonNull(dataFactory);
         registry = new AgentToolRegistry(List.of(), this::prepare);
+        ownsRegistry = true;
         plugins.forEach(registry::register);
+    }
+
+    /** Desktop companion: the registry hook owns tools and this service borrows that registry. */
+    AgentToolJsonService(AgentToolRegistry registry, OWLDataFactory dataFactory) {
+        this.registry = Objects.requireNonNull(registry);
+        this.dataFactory = Objects.requireNonNull(dataFactory);
+        ownsRegistry = false;
     }
 
     public AgentToolRegistry registry() {
         return registry;
     }
 
-    private void prepare(AgentTool<?, ?> tool) {
+    void prepare(AgentTool<?, ?> tool) {
         // Read explicit type accessors and check the contract before initialization.
         codecs.put(tool.getName(), new ToolJsonCodec<>(tool, dataFactory));
     }
@@ -68,8 +77,11 @@ public final class AgentToolJsonService implements JsonToolService, Disposable {
         }
     }
 
+    /** Closes standalone owned registries; desktop registry lifetime belongs to the hook. */
     @Override
     public void dispose() {
-        registry.dispose();
+        if (ownsRegistry) {
+            registry.dispose();
+        }
     }
 }

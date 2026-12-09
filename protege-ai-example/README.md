@@ -85,7 +85,8 @@ Keep the terminal open while Protégé runs. Startup messages appear there.
 
 ## Discover the tools
 
-With access to an `OWLEditorKit`, obtain the services on the Swing thread:
+After the ontology window's registry hook has initialized, obtain the existing
+services on the Swing thread. These getters do not create a registry:
 
 ```java
 ToolRegistry registry = AgentToolServices.getRegistry(editorKit);

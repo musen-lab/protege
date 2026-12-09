@@ -117,7 +117,13 @@ conversion inside its implementation.
 ## Updating older plugins
 
 Obtain discovery services with `AgentToolServices.getRegistry(editorKit)` and
-`AgentToolServices.getJsonTools(editorKit)`. Core registry/JSON-service constructors
+`AgentToolServices.getJsonTools(editorKit)` after the registry hook has started.
+The getters only retrieve installed services; they no longer create them. The
+registry itself is the hook at `org.protege.ai.core.AgentToolRegistry`; the separate
+`AgentToolRegistryInitializer` class and old hook ID are removed. Tool callbacks
+can retrieve the same in-progress registry, but other hooks cannot assume startup
+order. The desktop JSON companion borrows the hook-owned registry; standalone
+JSON-service constructors retain their owning disposal behavior. Core registry/JSON-service constructors
 and registration now accept concrete `AgentToolPlugin` descriptors. The
 `AgentToolSource` interface and `AgentToolPluginImpl` class are removed;
 `AgentToolPlugin` is a class rather than an interface. Recompile affected callers. Use `listTools`, `findTool`,
