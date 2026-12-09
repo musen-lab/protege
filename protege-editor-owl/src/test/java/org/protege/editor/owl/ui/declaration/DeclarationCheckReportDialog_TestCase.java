@@ -139,20 +139,20 @@ public class DeclarationCheckReportDialog_TestCase {
             JTable table = findTable(panel);
             dragBetweenRows(table);
             assertEquals(2, table.getSelectedRowCount());
-            assertTrue(findButton(panel, "Use suggested fixes…").isEnabled());
-            assertTrue(findButton(panel, "Choose destinations…").isEnabled());
+            assertTrue(findButton(panel, "Apply suggested fixes…").isEnabled());
+            assertTrue(findButton(panel, "Manually fix…").isEnabled());
             assertTrue(dialog.isShowing());
         });
     }
 
     @Test(timeout = 15000)
     public void shouldSelectRowsAfterCancellingSelectedRepairs() throws Exception {
-        assertSelectionAfterAbandoningResolution("Use suggested fixes…", "Cancel");
+        assertSelectionAfterAbandoningResolution("Apply suggested fixes…", "Cancel");
     }
 
     @Test(timeout = 15000)
     public void shouldSelectRowsAfterSkippingSelectedDestinations() throws Exception {
-        assertSelectionAfterAbandoningResolution("Choose destinations…", "Skip");
+        assertSelectionAfterAbandoningResolution("Manually fix…", "Skip");
     }
 
     private void assertSelectionAfterAbandoningResolution(String action, String dismiss) throws Exception {
@@ -264,8 +264,8 @@ public class DeclarationCheckReportDialog_TestCase {
             JOptionPane pane = (JOptionPane) dialog.getContentPane();
             assertEquals(0, pane.getOptions().length);
             assertNull(findButton(pane, "OK"));
-            assertNotNull(findButton(pane, "Use suggested fixes…"));
-            assertNotNull(findButton(pane, "Choose destinations…"));
+            assertNotNull(findButton(pane, "Apply suggested fixes…"));
+            assertNotNull(findButton(pane, "Manually fix…"));
             assertNotNull(findButton(pane, "Rerun check"));
             Object key = pane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).get(
                     KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0));
@@ -290,7 +290,7 @@ public class DeclarationCheckReportDialog_TestCase {
             assertEquals(footer.getWidth() - footer.getInsets().right - layout.getHgap(),
                     closeBounds.x + closeBounds.width);
             assertTrue(closeBounds.x > footer.getWidth() / 2);
-            for (String text : new String[]{"Use suggested fixes…", "Choose destinations…", "Rerun check"}) {
+            for (String text : new String[]{"Apply suggested fixes…", "Manually fix…", "Rerun check"}) {
                 JButton action = findButton(panel, text);
                 java.awt.Rectangle bounds = SwingUtilities.convertRectangle(action.getParent(), action.getBounds(), footer);
                 assertEquals("Button on a different row: " + text, closeBounds.y, bounds.y);
@@ -306,7 +306,7 @@ public class DeclarationCheckReportDialog_TestCase {
         SwingUtilities.invokeAndWait(() -> {
             dialog.setVisible(true);
             for (float size : new float[]{12f, 24f}) {
-                for (String text : new String[]{"Use suggested fixes…", "Choose destinations…",
+                for (String text : new String[]{"Apply suggested fixes…", "Manually fix…",
                         "Rerun check", "Close"}) {
                     JButton button = findButton(panel, text);
                     button.setFont(button.getFont().deriveFont(size));
@@ -316,7 +316,7 @@ public class DeclarationCheckReportDialog_TestCase {
                 JButton close = findButton(panel, "Close");
                 Container footer = close.getParent().getParent();
                 java.awt.Rectangle closeBounds = SwingUtilities.convertRectangle(close.getParent(), close.getBounds(), footer);
-                for (String text : new String[]{"Use suggested fixes…", "Choose destinations…",
+                for (String text : new String[]{"Apply suggested fixes…", "Manually fix…",
                         "Rerun check"}) {
                     JButton button = findButton(panel, text);
                     java.awt.Rectangle bounds = SwingUtilities.convertRectangle(button.getParent(), button.getBounds(), footer);

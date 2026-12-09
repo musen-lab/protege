@@ -76,8 +76,8 @@ final class DeclarationResolutionActions {
     private final DeclarationCheckTableModel tableModel;
     private final Consumer<DeclarationCheckTableModel.ReportData> display;
     private final Interaction interaction;
-    private final JButton selected = new JButton("Choose destinations…");
-    private final JButton acceptSelected = new JButton("Use suggested fixes…");
+    private final JButton selected = new JButton("Manually fix…");
+    private final JButton acceptSelected = new JButton("Apply suggested fixes…");
     private final JButton refresh = new JButton("Rerun check");
     private final JLabel progress = new JLabel();
     private final JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEADING));
@@ -214,13 +214,13 @@ final class DeclarationResolutionActions {
                                                       Map<OWLOntologyID, OWLOntology> editable) {
         if (suggestion == null || !suggestion.isPresent()) {
             throw new IllegalStateException("No unique suggested ontology for " + entity.getIRI()
-                    + ". Use \"Choose destinations…\" to select a destination. No repairs were applied.");
+                    + ". Use \"Manually fix…\" to select a destination. No repairs were applied.");
         }
         OWLOntology target = editable.get(suggestion.get());
         if (target == null) {
             throw new IllegalStateException("The suggested ontology for " + entity.getIRI()
                     + " is not editable or is no longer in the import closure. "
-                    + "Use \"Choose destinations…\" to select a destination. No repairs were applied.");
+                    + "Use \"Manually fix…\" to select a destination. No repairs were applied.");
         }
         return target;
     }

@@ -86,14 +86,14 @@ public class DeclarationResolutionActions_TestCase {
     @Test
     public void shouldEnableSelectedOnlyForFindingsAndAllForAnyFindings() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            assertFalse(button("Choose destinations…").isEnabled());
-            assertFalse(button("Use suggested fixes…").isEnabled());
+            assertFalse(button("Manually fix…").isEnabled());
+            assertFalse(button("Apply suggested fixes…").isEnabled());
             assertEquals(2, table.getRowCount()); // Counts/messages are not selectable findings.
             table.setRowSelectionInterval(0, 0);
-            assertTrue(button("Choose destinations…").isEnabled());
-            assertTrue(button("Use suggested fixes…").isEnabled());
+            assertTrue(button("Manually fix…").isEnabled());
+            assertTrue(button("Apply suggested fixes…").isEnabled());
             table.clearSelection();
-            assertFalse(button("Use suggested fixes…").isEnabled());
+            assertFalse(button("Apply suggested fixes…").isEnabled());
         });
     }
 
@@ -126,8 +126,8 @@ public class DeclarationResolutionActions_TestCase {
         assertEquals(2, prompts.preview.getFindingCount());
         assertTrue(DeclarationChecker.forcingAllChecks().check(root).isEmpty());
         SwingUtilities.invokeAndWait(() -> {
-            assertFalse(button("Choose destinations…").isEnabled());
-            assertFalse(button("Use suggested fixes…").isEnabled());
+            assertFalse(button("Manually fix…").isEnabled());
+            assertFalse(button("Apply suggested fixes…").isEnabled());
         });
     }
 
@@ -244,14 +244,14 @@ public class DeclarationResolutionActions_TestCase {
             actions = new DeclarationResolutionActions(model, slowRoot, table,
                     panel::setReport, prompts);
             table.setRowSelectionInterval(0, 0);
-            button("Choose destinations…").doClick();
+            button("Manually fix…").doClick();
         });
         try {
             assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
             SwingUtilities.invokeAndWait(() -> {
                 assertTrue(actions.isBusy());
-                assertFalse(button("Choose destinations…").isEnabled());
-                assertFalse(button("Use suggested fixes…").isEnabled());
+                assertFalse(button("Manually fix…").isEnabled());
+                assertFalse(button("Apply suggested fixes…").isEnabled());
                 assertFalse(button("Rerun check").isEnabled());
                 assertFalse(table.isEnabled());
                 List<? extends RowSorter.SortKey> keys = table.getRowSorter().getSortKeys();
@@ -395,7 +395,7 @@ public class DeclarationResolutionActions_TestCase {
         prompts.skipped.add(missing);
         prompts.skipped.add(misplaced);
         selectRows(0, 1);
-        click("Choose destinations…");
+        click("Manually fix…");
         assertEquals(1, prompts.choices);
         assertEquals(1, prompts.misplacedChoices);
         assertNull(prompts.preview);
@@ -405,7 +405,7 @@ public class DeclarationResolutionActions_TestCase {
         SwingUtilities.invokeAndWait(() -> {
             assertEquals(2, table.getRowCount());
             assertEquals(2, table.getSelectedRowCount());
-            assertTrue(button("Choose destinations…").isEnabled());
+            assertTrue(button("Manually fix…").isEnabled());
         });
     }
 
@@ -428,7 +428,7 @@ public class DeclarationResolutionActions_TestCase {
             }
             table.getRowSorter().toggleSortOrder(ENTITY);
         });
-        click("Choose destinations…");
+        click("Manually fix…");
         assertEquals(2, prompts.choices);
         assertEquals(0, prompts.misplacedChoices);
         assertEquals(1, prompts.preview.getFindingCount());
@@ -556,11 +556,11 @@ public class DeclarationResolutionActions_TestCase {
     public void shouldOrderResolutionActionsAsRequested() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             java.awt.Component[] controls = actions.getToolbar().getComponents();
-            assertEquals("Use suggested fixes…", ((JButton) controls[0]).getText());
-            assertEquals("Choose destinations…", ((JButton) controls[1]).getText());
+            assertEquals("Apply suggested fixes…", ((JButton) controls[0]).getText());
+            assertEquals("Manually fix…", ((JButton) controls[1]).getText());
             assertEquals("Rerun check", ((JButton) controls[2]).getText());
             assertEquals(3, java.util.Arrays.stream(controls).filter(JButton.class::isInstance).count());
-            assertFalse(button("Use suggested fixes…").isEnabled());
+            assertFalse(button("Apply suggested fixes…").isEnabled());
         });
     }
 
@@ -580,7 +580,7 @@ public class DeclarationResolutionActions_TestCase {
                 panel.setSize(panel.getPreferredSize());
                 panel.doLayout();
                 actions.getToolbar().doLayout();
-                int firstRow = button("Choose destinations…").getY();
+                int firstRow = button("Manually fix…").getY();
                 for (java.awt.Component control : actions.getToolbar().getComponents()) {
                     if (control instanceof JButton) {
                         assertEquals("Button wrapped out of the toolbar: " + ((JButton) control).getText(),
@@ -598,7 +598,7 @@ public class DeclarationResolutionActions_TestCase {
         prompts.approve = false;
         SwingUtilities.invokeAndWait(() -> table.getRowSorter().toggleSortOrder(ISSUE));
         selectRows(0);
-        click("Use suggested fixes…");
+        click("Apply suggested fixes…");
         assertEquals(0, prompts.choices);
         assertEquals(0, prompts.misplacedChoices);
         assertEquals(1, prompts.preview.getFindingCount());
@@ -606,7 +606,7 @@ public class DeclarationResolutionActions_TestCase {
         assertTrue(batches.isEmpty());
         assertEquals(0, refreshes.get());
         prompts.approve = true;
-        click("Use suggested fixes…");
+        click("Apply suggested fixes…");
         assertEquals(1, batches.size());
         assertEquals(1, batches.get(0).size());
         assertTrue(root.containsAxiom(factory.getOWLDeclarationAxiom(missing)));
@@ -615,14 +615,14 @@ public class DeclarationResolutionActions_TestCase {
         assertTrue(owner.getDeclarationAxioms(misplaced).isEmpty());
         assertEquals(1, refreshes.get());
         assertTrue(prompts.errors.toString(), prompts.errors.isEmpty());
-        SwingUtilities.invokeAndWait(() -> assertFalse(button("Use suggested fixes…").isEnabled()));
+        SwingUtilities.invokeAndWait(() -> assertFalse(button("Apply suggested fixes…").isEnabled()));
     }
 
     @Test
     public void shouldAcceptOnlyTheSelectedMisplacedSuggestionWithoutDestinationPrompts() throws Exception {
         selectRows(1);
         prompts.duringConfirmation = () -> assertTrue(batches.isEmpty());
-        click("Use suggested fixes…");
+        click("Apply suggested fixes…");
         assertEquals(0, prompts.choices);
         assertEquals(0, prompts.misplacedChoices);
         assertEquals(Collections.singletonMap(misplaced, owner), prompts.preview.getDestinations());
@@ -657,14 +657,14 @@ public class DeclarationResolutionActions_TestCase {
         });
         List<? extends RowSorter.SortKey> keys = table.getRowSorter().getSortKeys();
         prompts.approve = false;
-        click("Use suggested fixes…");
+        click("Apply suggested fixes…");
         assertEquals(2, prompts.preview.getFindingCount());
         assertEquals(2, prompts.preview.getDestinations().size());
         assertEquals(owner, prompts.preview.getDestinations().get(clazz));
         assertEquals(root, prompts.preview.getDestinations().get(individual));
         assertTrue(batches.isEmpty());
         prompts.approve = true;
-        click("Use suggested fixes…");
+        click("Apply suggested fixes…");
         assertEquals(0, prompts.choices);
         assertEquals(0, prompts.misplacedChoices);
         assertEquals(1, batches.size());
@@ -677,7 +677,7 @@ public class DeclarationResolutionActions_TestCase {
         SwingUtilities.invokeAndWait(() -> {
             assertEquals(keys, table.getRowSorter().getSortKeys());
             assertEquals(0, table.getSelectedRowCount());
-            assertFalse(button("Use suggested fixes…").isEnabled());
+            assertFalse(button("Apply suggested fixes…").isEnabled());
         });
     }
 
@@ -685,7 +685,7 @@ public class DeclarationResolutionActions_TestCase {
     public void shouldRejectTheEntireSelectedBatchIfAnySelectedSuggestionIsReadOnly() throws Exception {
         when(model.isMutable(owner)).thenReturn(false);
         selectRows(0, 1);
-        click("Use suggested fixes…");
+        click("Apply suggested fixes…");
         assertNull(prompts.preview);
         assertTrue(batches.isEmpty());
         assertEquals(1, prompts.errors.size());
@@ -698,7 +698,7 @@ public class DeclarationResolutionActions_TestCase {
     public void shouldAcceptSelectedEvenWhenAnUnselectedSuggestionIsReadOnly() throws Exception {
         when(model.isMutable(owner)).thenReturn(false);
         selectRows(0);
-        click("Use suggested fixes…");
+        click("Apply suggested fixes…");
         assertEquals(Collections.singletonMap(missing, root), prompts.preview.getDestinations());
         assertEquals(1, batches.size());
         assertTrue(root.containsAxiom(factory.getOWLDeclarationAxiom(missing)));
@@ -710,7 +710,7 @@ public class DeclarationResolutionActions_TestCase {
     public void shouldRejectAcceptedSelectionWhenTheReportIsStale() throws Exception {
         selectRows(0);
         ontologies.addAxiom(owner, factory.getOWLDeclarationAxiom(missing));
-        click("Use suggested fixes…");
+        click("Apply suggested fixes…");
         assertNull(prompts.preview);
         assertTrue(batches.isEmpty());
         assertEquals(1, prompts.errors.size());
@@ -729,11 +729,11 @@ public class DeclarationResolutionActions_TestCase {
                         MissingDeclarationReport.get(Collections.singletonList(absent)),
                         MisplacedDeclarationReport.get(Collections.emptyList()))))));
         selectRows(0);
-        click("Use suggested fixes…");
+        click("Apply suggested fixes…");
         assertNull(prompts.preview);
         assertTrue(batches.isEmpty());
         assertEquals(1, prompts.errors.size());
-        assertTrue(prompts.errors.get(0).contains("Choose destinations…"));
+        assertTrue(prompts.errors.get(0).contains("Manually fix…"));
         assertTrue(root.getDeclarationAxioms(missing).isEmpty());
     }
 
@@ -903,7 +903,7 @@ public class DeclarationResolutionActions_TestCase {
             assertEquals(2, table.getSelectedRowCount());
         });
         List<? extends RowSorter.SortKey> keys = table.getRowSorter().getSortKeys();
-        click("Choose destinations…");
+        click("Manually fix…");
         assertTrue(prompts.errors.toString(), prompts.errors.isEmpty());
         assertEquals(2, prompts.preview.getFindingCount());
         assertEquals(2, prompts.preview.getDestinations().size());
@@ -979,7 +979,7 @@ public class DeclarationResolutionActions_TestCase {
             assertEquals(0, table.convertRowIndexToModel(table.getSelectedRow()));
             assertFalse(table.isRowSelected(table.convertRowIndexToView(1)));
         });
-        click("Use suggested fixes…");
+        click("Apply suggested fixes…");
         assertEquals(Collections.singletonMap(missing, root), prompts.preview.getDestinations());
         assertEquals(0, prompts.choices);
         assertEquals(0, prompts.misplacedChoices);
@@ -991,11 +991,11 @@ public class DeclarationResolutionActions_TestCase {
     public void shouldUseTheSameSelectedScopeForChoosingAndAcceptingDestinations() throws Exception {
         prompts.approve = false;
         selectRows(0);
-        click("Choose destinations…");
+        click("Manually fix…");
         assertEquals(Collections.singletonMap(missing, owner), prompts.preview.getDestinations());
         assertEquals(1, prompts.choices);
         assertEquals(0, prompts.misplacedChoices);
-        click("Use suggested fixes…");
+        click("Apply suggested fixes…");
         assertEquals(Collections.singletonMap(missing, root), prompts.preview.getDestinations());
         assertEquals(1, prompts.choices);
         assertTrue(batches.isEmpty());
@@ -1010,10 +1010,10 @@ public class DeclarationResolutionActions_TestCase {
         SwingUtilities.invokeAndWait(() -> {
             table.clearSelection();
             assertEquals(0, table.getSelectedRowCount());
-            assertFalse(button("Use suggested fixes…").isEnabled());
-            assertFalse(button("Choose destinations…").isEnabled());
+            assertFalse(button("Apply suggested fixes…").isEnabled());
+            assertFalse(button("Manually fix…").isEnabled());
             // Even invoking registered listeners directly must not repair all/first rows.
-            for (String name : new String[]{"Use suggested fixes…", "Choose destinations…"}) {
+            for (String name : new String[]{"Apply suggested fixes…", "Manually fix…"}) {
                 for (java.awt.event.ActionListener listener : button(name).getActionListeners()) {
                     listener.actionPerformed(new java.awt.event.ActionEvent(button(name), 0, name));
                 }
@@ -1026,21 +1026,21 @@ public class DeclarationResolutionActions_TestCase {
         assertEquals(0, prompts.misplacedChoices);
         selectRows(1);
         prompts.approve = false;
-        click("Use suggested fixes…");
+        click("Apply suggested fixes…");
         assertEquals(Collections.singletonMap(misplaced, owner), prompts.preview.getDestinations());
     }
 
     @Test
     public void shouldDisableBothResolutionActionsWhenNothingIsSelected() throws Exception {
-        click("Use suggested fixes…");
-        click("Choose destinations…");
+        click("Apply suggested fixes…");
+        click("Manually fix…");
         assertNull(prompts.preview);
         assertEquals(0, prompts.choices);
         assertEquals(0, prompts.misplacedChoices);
         assertTrue(batches.isEmpty());
         SwingUtilities.invokeAndWait(() -> {
-            assertFalse(button("Use suggested fixes…").isEnabled());
-            assertFalse(button("Choose destinations…").isEnabled());
+            assertFalse(button("Apply suggested fixes…").isEnabled());
+            assertFalse(button("Manually fix…").isEnabled());
             assertTrue(button("Rerun check").isEnabled());
         });
     }
@@ -1057,17 +1057,17 @@ public class DeclarationResolutionActions_TestCase {
 
     private void resolveAll() throws Exception {
         SwingUtilities.invokeAndWait(table::selectAll);
-        click("Choose destinations…");
+        click("Manually fix…");
     }
 
     private void acceptAll() throws Exception {
         SwingUtilities.invokeAndWait(table::selectAll);
-        click("Use suggested fixes…");
+        click("Apply suggested fixes…");
     }
 
     private void clickSelected(int modelIndex) throws Exception {
         selectRows(modelIndex);
-        click("Choose destinations…");
+        click("Manually fix…");
     }
 
     private void click(String name) throws Exception {

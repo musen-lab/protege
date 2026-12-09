@@ -89,6 +89,8 @@ public class DeclarationMultirowSelection_TestCase {
             int menu = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx() == InputEvent.META_DOWN_MASK
                     ? KeyEvent.VK_META : KeyEvent.VK_CONTROL;
             click(robot, points[0]);
+            robot.waitForIdle();
+            assertRows(table.get(), 0); // Let native activation/selection settle before modifier gestures.
             robot.keyPress(menu);
             click(robot, points[2]);
             robot.keyRelease(menu);
