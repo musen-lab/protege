@@ -5,7 +5,6 @@ import com.fasterxml.jackson.annotation.OptBoolean;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.Test;
 import org.protege.ai.api.AgentTool;
-import org.protege.ai.api.AgentToolDefinition;
 import org.protege.ai.api.AgentToolSource;
 import org.protege.ai.api.ToolNullable;
 
@@ -29,30 +28,29 @@ public class AgentToolValidationTest {
     public record RecursiveDefault(@JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "{}") RecursiveDefault next) {}
 
     private AgentToolJsonService jsonTools() {
-        var definition = new AgentToolDefinition<>("test", "Validate declarations", Search.class, String.class);
         return new AgentToolJsonService(List.of(new AgentToolSource<Search, String>() {
             public String getId() { return "test.validation"; }
-            public AgentToolDefinition<Search, String> getDefinition() { return definition; }
             public AgentTool<Search, String> newInstance() {
-                return new ToolStub<>(definition, args -> { throw new AssertionError("Discovery must not execute tools"); });
+                return new ToolStub<>("test", "Validate declarations", Search.class, String.class,
+                        args -> { throw new AssertionError("Discovery must not execute tools"); });
             }
         }));
     }
 
     @Test
-    public void rejectsInvalidDeclarationsBeforeConstructingATool() {
+    public void rejectsInvalidDeclarationsBeforeInitialization() {
         for (Class<?> input : List.of(RequiredDefault.class, OptionalWithoutValue.class, BadJson.class,
                 BadEnum.class, BadNull.class, BadNumber.class, NullablePrimitive.class, RecursiveDefault.class)) {
             var created = new AtomicInteger();
             var jsonTools = new AgentToolJsonService(List.of(new AgentToolSource<Object, String>() {
                 public String getId() { return "test.invalid"; }
                 @SuppressWarnings("unchecked")
-                public AgentToolDefinition<Object, String> getDefinition() {
-                    return new AgentToolDefinition<>("test", "Invalid declaration", (Class<Object>) input, String.class);
+                public AgentTool<Object, String> newInstance() {
+                    created.incrementAndGet();
+                    return new ToolStub<>("test", "Invalid declaration", (Class<Object>) input, String.class, args -> "ok");
                 }
-                public AgentTool<Object, String> newInstance() { created.incrementAndGet(); return new ToolStub<>(getDefinition(), args -> "ok"); }
             }));
-            assertEquals(input.getName(), 0, created.get());
+            assertEquals(input.getName(), 1, created.get());
             assertTrue(input.getName(), jsonTools.registry().listTools().isEmpty());
             jsonTools.dispose();
         }

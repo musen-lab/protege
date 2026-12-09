@@ -5,7 +5,6 @@ import com.fasterxml.jackson.annotation.OptBoolean;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.Test;
 import org.protege.ai.api.AgentTool;
-import org.protege.ai.api.AgentToolDefinition;
 import org.protege.ai.api.AgentToolSource;
 import org.semanticweb.owlapi.model.OWLClass;
 
@@ -23,12 +22,11 @@ public class AgentToolOwlClassTest {
 
     @Test
     public void classSchemasDescribeAbsoluteIriStrings() throws Exception {
-        var definition = new AgentToolDefinition<>("test", "Class schemas", Arguments.class, Result.class);
         var jsonTools = new AgentToolJsonService(List.of(new AgentToolSource<Arguments, Result>() {
             public String getId() { return "test.owlClass"; }
-            public AgentToolDefinition<Arguments, Result> getDefinition() { return definition; }
             public AgentTool<Arguments, Result> newInstance() {
-                return new ToolStub<>(definition, args -> { throw new AssertionError("Discovery must not execute tools"); });
+                return new ToolStub<>("test", "Class schemas", Arguments.class, Result.class,
+                        args -> { throw new AssertionError("Discovery must not execute tools"); });
             }
         }));
         try {
@@ -46,7 +44,7 @@ public class AgentToolOwlClassTest {
     }
 
     @Test
-    public void rejectsInvalidClassDefaultsBeforeToolConstruction() {
+    public void rejectsInvalidClassDefaultsBeforeInitialization() {
         assertRejectedDefault(BadDefault.class);
         assertRejectedDefault(BadListDefault.class);
         assertRejectedDefault(BadSchemeDefault.class);
@@ -58,15 +56,12 @@ public class AgentToolOwlClassTest {
         try {
             assertFalse(jsonTools.registry().register(new AgentToolSource<I, String>() {
                 public String getId() { return "test.badClassDefault"; }
-                public AgentToolDefinition<I, String> getDefinition() {
-                    return new AgentToolDefinition<>("test", "Bad default", input, String.class);
-                }
                 public AgentTool<I, String> newInstance() {
                     constructed.incrementAndGet();
-                    return new ToolStub<>(getDefinition(), value -> "unused");
+                    return new ToolStub<>("test", "Bad default", input, String.class, value -> "unused");
                 }
             }));
-            assertEquals(0, constructed.get());
+            assertEquals(1, constructed.get());
             assertTrue(jsonTools.findSchemas("test").isEmpty());
         } finally {
             jsonTools.dispose();

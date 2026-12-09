@@ -19,11 +19,14 @@ It checks contracts during registration and exports definitions. Neither it nor
 Records and beans can contain other supported types, including nested and
 recursive records. Numeric support includes primitives, wrappers, `BigInteger`,
 and `BigDecimal`. Use wrapper classes for a whole input or result; primitives
-are supported within records, beans, and arrays.
+are supported within records, beans, and arrays. Root types must have no type
+parameters: use a concrete wrapper such as `record SearchOutput(List<Result> results)`
+instead of returning a root `List<Result>`. Explicit `Class<I>`/`Class<O>` accessors
+identify the root types; nested fields are inspected for schema generation.
 
 Maps, untyped `Object` values, raw lists, `byte[]`, `char[]`, other OWL types, and
 custom Jackson conversions are not supported. The JSON service rejects unsupported
-types before the tool is constructed. Registration logs the source and reason.
+types before the tool is initialized. Registration logs the source and reason.
 Desktop registration includes this check; a standalone registry does not require JSON support.
 
 ## Required fields, defaults, and nulls
@@ -91,12 +94,15 @@ produce execution results.
 
 ## Registration checks
 
-- Extensions load in extension-ID order. A duplicate name is rejected before
-  creating its tool. The log names both sources.
+- Extensions load in extension-ID order. A duplicate name is rejected after
+  construction but before initialization. The rejected tool is disposed and the log names both sources.
 - A failed source keeps its claimed name. A later duplicate cannot replace it;
   tools with other names can still load.
-- The JSON service checks schemas and defaults before constructing a tool. A
-  mismatch between factory and tool definitions is rejected before `initialise()`.
+- Each tool supplies stable `getName()`, `getDescription()`, `getInputType()`, and
+  `getOutputType()` accessors. Blank names/descriptions, null types, primitive roots,
+  and generic root classes are rejected. No separate definition object is required.
+- The JSON service checks schemas and defaults before `initialise()`. Rejected
+  instances are disposed.
 - Generated schemas use draft 2020-12 and are cached for the registered tool.
 
 Core uses VicTools to generate schemas and NetworkNT to validate them. Those
@@ -114,5 +120,10 @@ Obtain discovery services with `AgentToolServices.getRegistry(editorKit)` and
 `AgentToolServices.getJsonTools(editorKit)`. Use `listTools`, `findTool`,
 `findSchemas`, and `exportDefinitions`; both registry execution overloads and JSON
 service execution have been removed without a replacement invocation API.
-Tools must return their shared definition from `getDefinition()` and retain their
-own Java `execute` method.
+Replace the removed `AgentToolDefinition`/`getDefinition()` API with explicit
+metadata and root-type accessors on `AgentTool`. The standard `<class>` entry in
+`plugin.xml` names an `AgentToolFactory`, with a public, cheap, no-argument constructor.
+Its `createTool(editorKit)` method constructs and configures a fresh tool using
+constructor injection. The host validates and initializes that tool; it does not
+call `setup`. Tools retain their own Java `execute` method. A factory that throws
+before returning its tool owns cleanup of partially acquired resources.

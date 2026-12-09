@@ -16,7 +16,6 @@ import com.networknt.schema.SchemaLocation;
 import com.networknt.schema.SpecVersion;
 import org.junit.Test;
 import org.protege.ai.api.AgentTool;
-import org.protege.ai.api.AgentToolDefinition;
 import org.protege.ai.api.AgentToolSource;
 import org.protege.ai.api.JsonToolService;
 import org.semanticweb.owlapi.model.OWLClassExpression;
@@ -48,10 +47,9 @@ public class AgentToolSchemaTest {
     private <I, O> AgentToolSource<I, O> source(Class<I> input, Class<O> output, ToolStub.Invocation<I, O> invocation) {
         return new AgentToolSource<>() {
             public String getId() { return "test.schema"; }
-            public AgentToolDefinition<I, O> getDefinition() {
-                return new AgentToolDefinition<>("test", "Test schemas", input, output);
+            public AgentTool<I, O> newInstance() {
+                return new ToolStub<>("test", "Test schemas", input, output, invocation);
             }
-            public AgentTool<I, O> newInstance() { return new ToolStub<>(getDefinition(), invocation); }
         };
     }
 
@@ -162,7 +160,7 @@ public class AgentToolSchemaTest {
     public enum AmbiguousEnum { @JsonProperty("same") FIRST, @JsonProperty("same") SECOND }
 
     @Test
-    public void unsupportedContractsAreRejectedBeforeConstructionAndNameTheSource() {
+    public void unsupportedContractsAreRejectedBeforeInitializationAndNameTheSource() {
         var constructed = new AtomicInteger();
         Logger logger = (Logger) LoggerFactory.getLogger(AgentToolRegistry.class);
         var appender = new ListAppender<ILoggingEvent>();
@@ -175,11 +173,12 @@ public class AgentToolSchemaTest {
                 assertRejected(type, String.class, constructed);
                 assertRejected(String.class, type, constructed);
             }
-            assertEquals(0, constructed.get());
+            assertEquals(24, constructed.get());
             assertEquals(24, appender.list.size());
             for (var event : appender.list) {
                 assertTrue(event.getFormattedMessage().contains("test.unsupported"));
-                assertTrue(event.getThrowableProxy().getMessage().contains("Unsupported tool contract"));
+                String message = event.getThrowableProxy().getMessage();
+                assertTrue(message, message.contains("Unsupported tool contract") || message.contains("non-generic reference class"));
             }
         } finally {
             logger.detachAppender(appender);
@@ -191,12 +190,9 @@ public class AgentToolSchemaTest {
         var jsonTools = new AgentToolJsonService(List.of());
         assertFalse(input + " / " + output, jsonTools.registry().register(new AgentToolSource<I, O>() {
             public String getId() { return "test.unsupported"; }
-            public AgentToolDefinition<I, O> getDefinition() {
-                return new AgentToolDefinition<>("test", "Unsupported", input, output);
-            }
             public AgentTool<I, O> newInstance() {
                 constructed.incrementAndGet();
-                return new ToolStub<>(getDefinition(), args -> null);
+                return new ToolStub<>("test", "Unsupported", input, output, args -> null);
             }
         }));
         assertTrue(jsonTools.registry().listTools().isEmpty());

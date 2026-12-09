@@ -16,9 +16,10 @@ public class ClassReferenceToolTest {
             assertNotNull(stream);
             var ontology = manager.loadOntologyFromOntologyDocument(stream);
             var axioms = ontology.getAxioms();
-            var factory = new ClassReferenceToolFactory();
-            var tool = factory.createTool(null);
-            assertSame(factory.getDefinition(), tool.getDefinition());
+            var tool = new ClassReferenceToolFactory().createTool(null);
+            assertEquals("example_class_reference", tool.getName());
+            assertSame(org.semanticweb.owlapi.model.OWLClass.class, tool.getInputType());
+            assertSame(org.semanticweb.owlapi.model.OWLClass.class, tool.getOutputType());
             try {
                 var known = ontology.getClassesInSignature().iterator().next().getIRI();
                 var unknown = IRI.create("https://example.org/NotInPizza");

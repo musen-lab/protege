@@ -11,15 +11,14 @@ import static org.junit.Assert.*;
 public class OntologyCountsToolTest {
 
     @Test
-    public void factoryAndToolsShareMetadataWithoutAccessingAnOntology() {
-        var factory = new OntologyCountsToolFactory();
+    public void toolsExposeMetadataWithoutAccessingAnOntology() {
         var first = new OntologyCountsTool(() -> { throw new AssertionError("Metadata needs no ontology"); });
         var second = new OntologyCountsTool(() -> { throw new AssertionError("Metadata needs no ontology"); });
-        var definition = factory.getDefinition();
-        assertSame(definition, first.getDefinition());
-        assertSame(definition, second.getDefinition());
-        assertEquals(definition.name(), first.getName());
-        assertEquals(definition.description(), first.getDescription());
+        assertEquals("example_ontology_counts", first.getName());
+        assertEquals(first.getName(), second.getName());
+        assertEquals(first.getDescription(), second.getDescription());
+        assertFalse(first.getDescription().isBlank());
+        assertSame(OntologyCountsResult.class, first.getOutputType());
         Class<OntologyCountsArguments> inputType = first.getInputType();
         assertSame(OntologyCountsArguments.class, inputType);
     }

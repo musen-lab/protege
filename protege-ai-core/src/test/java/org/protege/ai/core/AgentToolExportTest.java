@@ -12,7 +12,6 @@ import com.networknt.schema.SchemaLocation;
 import com.networknt.schema.SpecVersion;
 import org.junit.Test;
 import org.protege.ai.api.AgentTool;
-import org.protege.ai.api.AgentToolDefinition;
 import org.protege.ai.api.AgentToolSource;
 import org.protege.ai.api.JsonToolService;
 import org.protege.ai.api.ToolNullable;
@@ -42,12 +41,10 @@ public class AgentToolExportTest {
             BigDecimal amount) {}
 
     private <I> AgentToolSource<I, String> source(String id, String name, String description, Class<I> input) {
-        var definition = new AgentToolDefinition<>(name, description, input, String.class);
         return new AgentToolSource<>() {
             public String getId() { return id; }
-            public AgentToolDefinition<I, String> getDefinition() { return definition; }
             public AgentTool<I, String> newInstance() {
-                return new ToolStub<>(definition, arguments -> {
+                return new ToolStub<>(name, description, input, String.class, arguments -> {
                     fail("Export must not invoke tools");
                     return "unused";
                 });
@@ -73,14 +70,12 @@ public class AgentToolExportTest {
             var disposed = new AtomicInteger();
             assertFalse(jsonTools.registry().register(new AgentToolSource<String, String>() {
                 public String getId() { return "plugin.failed"; }
-                public AgentToolDefinition<String, String> getDefinition() {
-                    return new AgentToolDefinition<>("failed", "Fails during initialization", String.class, String.class);
-                }
                 public AgentTool<String, String> newInstance() {
                     return new AgentTool<>() {
-                        public AgentToolDefinition<String, String> getDefinition() {
-                            return new AgentToolDefinition<>("failed", "Fails during initialization", String.class, String.class);
-                        }
+                        public String getName() { return "failed"; }
+                        public String getDescription() { return "Fails during initialization"; }
+                        public Class<String> getInputType() { return String.class; }
+                        public Class<String> getOutputType() { return String.class; }
                         public void initialise() { throw new IllegalStateException("Cannot initialize"); }
                         public String execute(String arguments) { throw new AssertionError("Rejected tool invoked"); }
                         public void dispose() { disposed.incrementAndGet(); }

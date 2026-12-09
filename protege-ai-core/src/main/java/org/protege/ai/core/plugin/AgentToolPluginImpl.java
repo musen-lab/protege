@@ -2,12 +2,14 @@ package org.protege.ai.core.plugin;
 
 import org.eclipse.core.runtime.IExtension;
 import org.protege.ai.api.AgentTool;
-import org.protege.ai.api.AgentToolDefinition;
 import org.protege.ai.api.AgentToolFactory;
 import org.protege.editor.core.plugin.AbstractProtegePlugin;
 import org.protege.editor.core.plugin.ExtensionInstantiator;
 import org.protege.editor.owl.OWLEditorKit;
 
+import java.util.Objects;
+
+/** Loads a contributed factory through its bundle and creates configured tool instances. */
 public final class AgentToolPluginImpl<I, O> extends AbstractProtegePlugin<AgentTool<I, O>> implements AgentToolPlugin<I, O> {
 
     private final OWLEditorKit editorKit;
@@ -19,19 +21,16 @@ public final class AgentToolPluginImpl<I, O> extends AbstractProtegePlugin<Agent
     }
 
     @Override
-    public AgentToolDefinition<I, O> getDefinition() {
+    public AgentTool<I, O> newInstance() throws ClassNotFoundException, IllegalAccessException, InstantiationException {
+        AgentToolFactory<I, O> creator = getFactory();
         try {
-            return getFactory().getDefinition();
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("Could not instantiate tool factory", e);
+            return Objects.requireNonNull(creator.createTool(editorKit), "Tool factory returned null");
+        } catch (Exception e) {
+            throw new IllegalStateException("Could not create tool from factory: " + getId(), e);
         }
     }
 
-    @Override
-    public AgentTool<I, O> newInstance() throws ClassNotFoundException, IllegalAccessException, InstantiationException {
-        return getFactory().createTool(editorKit);
-    }
-
+    @SuppressWarnings("unchecked")
     private synchronized AgentToolFactory<I, O> getFactory()
             throws ClassNotFoundException, IllegalAccessException, InstantiationException {
         if (factory == null) {
@@ -39,7 +38,11 @@ public final class AgentToolPluginImpl<I, O> extends AbstractProtegePlugin<Agent
             if (className == null || className.isBlank()) {
                 throw new IllegalArgumentException("Tool factory class must not be blank");
             }
-            factory = new ExtensionInstantiator<AgentToolFactory<I, O>>(extension).instantiate();
+            Object instance = new ExtensionInstantiator<>(extension).instantiate();
+            if (!(instance instanceof AgentToolFactory<?, ?>)) {
+                throw new IllegalArgumentException("Tool factory class must implement AgentToolFactory: " + className);
+            }
+            factory = (AgentToolFactory<I, O>) instance;
         }
         return factory;
     }

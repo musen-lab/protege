@@ -90,7 +90,7 @@ With access to an `OWLEditorKit`, obtain the services on the Swing thread:
 ```java
 ToolRegistry registry = AgentToolServices.getRegistry(editorKit);
 JsonToolService jsonTools = AgentToolServices.getJsonTools(editorKit);
-var definitions = registry.listTools();
+var tools = registry.listTools();
 String catalog = jsonTools.exportDefinitions();
 ```
 
@@ -104,14 +104,17 @@ current discovery and lifecycle behavior.
 
 | File | What to copy or adapt |
 | --- | --- |
-| [ClassReferenceTool](src/main/java/org/protege/ai/example/ClassReferenceTool.java) | A minimal tool with one shared definition and an `execute` method. |
-| [ClassReferenceToolFactory](src/main/java/org/protege/ai/example/ClassReferenceToolFactory.java) | A factory that exposes the definition and creates a tool. |
+| [ClassReferenceTool](src/main/java/org/protege/ai/example/ClassReferenceTool.java) | A minimal tool with explicit metadata/type accessors and an `execute` method. |
 | [OntologyCountsTool](src/main/java/org/protege/ai/example/OntologyCountsTool.java) | A tool that looks up the active ontology once per call. |
-| [OntologyCountsToolFactory](src/main/java/org/protege/ai/example/OntologyCountsToolFactory.java) | Passing a dependency from the editor kit into a tool. |
-| [plugin.xml](src/main/resources/plugin.xml) | One extension entry per tool, each pointing to its factory. |
+| [ClassReferenceToolFactory](src/main/java/org/protege/ai/example/ClassReferenceToolFactory.java) | A context-free factory returning a fresh tool. |
+| [OntologyCountsToolFactory](src/main/java/org/protege/ai/example/OntologyCountsToolFactory.java) | Constructor injection of a live ontology supplier from the editor kit. |
+| [plugin.xml](src/main/resources/plugin.xml) | One extension entry per tool, pointing to its factory class. |
 
-The factory and tool return the same definition. Core handles JSON and generates
-the schemas. Tool authors supply ordinary Java argument and result types.
+Each tool supplies its own name, description, input class, and output class through
+explicit accessors. The factory has a public no-argument constructor; the tool may
+require dependencies in its constructor. `OntologyCountsToolFactory` supplies a live
+active-ontology lookup, stored in a final field. Neither tool needs a setup method.
+Core generates schemas from ordinary Java argument and result types.
 See [input and result rules](../protege-ai-core/docs/tool-contract.md) for supported
 types, defaults, and nulls.
 

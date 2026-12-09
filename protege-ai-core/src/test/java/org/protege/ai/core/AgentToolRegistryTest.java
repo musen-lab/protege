@@ -5,96 +5,117 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.junit.Test;
 import org.protege.ai.api.AgentTool;
-import org.protege.ai.api.AgentToolDefinition;
 import org.protege.ai.api.AgentToolSource;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.*;
 
 public class AgentToolRegistryTest {
-    private static final AgentToolDefinition<String, String> DEFINITION =
-            new AgentToolDefinition<>("test_tool", "Test tool", String.class, String.class);
+    private static class TrackingTool implements AgentTool<String, String> {
+        String name = "test_tool";
+        String description = "Test tool";
+        Class<String> input = String.class;
+        Class<String> output = String.class;
+        int initialized;
+        int disposed;
+        boolean failInitialization;
+        final List<String> disposalOrder;
 
-    private AgentToolSource<String, String> source(String id, AgentTool<String, String> tool) {
-        return source(id, DEFINITION, tool);
+        TrackingTool() { this(new ArrayList<>()); }
+        TrackingTool(List<String> disposalOrder) { this.disposalOrder = disposalOrder; }
+        public String getName() { return name; }
+        public String getDescription() { return description; }
+        public Class<String> getInputType() { return input; }
+        public Class<String> getOutputType() { return output; }
+        public String execute(String input) { throw new AssertionError("Discovery must not execute tools"); }
+        public void initialise() {
+            initialized++;
+            if (failInitialization) { throw new IllegalStateException("Failed to initialize"); }
+        }
+        public void dispose() { disposed++; disposalOrder.add(name); }
     }
 
-    private AgentToolSource<String, String> source(String id, AgentToolDefinition<String, String> definition,
-                                                  AgentTool<String, String> tool) {
+    private static <I, O> AgentToolSource<I, O> source(String id, AgentTool<I, O> tool) {
         return new AgentToolSource<>() {
             public String getId() { return id; }
-            public AgentToolDefinition<String, String> getDefinition() { return definition; }
-            public AgentTool<String, String> newInstance() { return tool; }
+            public AgentTool<I, O> newInstance() { return tool; }
         };
     }
 
-    private ToolStub<String, String> tool(AgentToolDefinition<String, String> definition) {
-        return new ToolStub<>(definition, input -> { throw new AssertionError("Registry must not execute tools"); });
-    }
-
     @Test
-    public void rejectsMismatchedOrMissingDefinitionsBeforeInitializationAndDisposesTool() {
-        var differentName = new AgentToolDefinition<>("other", "Test tool", String.class, String.class);
-        var differentDescription = new AgentToolDefinition<>("test_tool", "Other description", String.class, String.class);
-        for (var definition : Arrays.asList(differentName, differentDescription, null)) {
-            var initialized = new AtomicInteger();
-            var disposed = new AtomicInteger();
-            AgentTool<String, String> tool = new AgentTool<>() {
-                public AgentToolDefinition<String, String> getDefinition() { return definition; }
-                public void initialise() { initialized.incrementAndGet(); }
-                public String execute(String input) { throw new AssertionError(); }
-                public void dispose() { disposed.incrementAndGet(); }
-            };
-            var jsonTools = new AgentToolJsonService(List.of(source("plugin.mismatch", tool)));
-            assertTrue(jsonTools.registry().listTools().isEmpty());
-            assertTrue(jsonTools.findSchemas(DEFINITION.name()).isEmpty());
-            assertEquals(0, initialized.get());
-            assertEquals(1, disposed.get());
-            jsonTools.dispose();
-            assertEquals(1, disposed.get());
-        }
-    }
-
-    @Test
-    public void acceptsEqualDefinitionsWithoutRequiringTheSameObject() {
-        var equivalent = new AgentToolDefinition<>(DEFINITION.name(), DEFINITION.description(),
-                DEFINITION.argumentType(), DEFINITION.resultType());
-        assertNotSame(DEFINITION, equivalent);
-        var registry = new AgentToolRegistry(List.of(source("plugin.equivalent", tool(equivalent))));
-        assertEquals(DEFINITION, registry.findTool(DEFINITION.name()).orElseThrow());
-        registry.dispose();
-    }
-
-    @Test
-    public void listsAndFindsSuppliedToolWithoutInvokingIt() {
-        var registry = new AgentToolRegistry(List.of(source("first", tool(DEFINITION))));
-        assertEquals(List.of(DEFINITION), registry.listTools());
-        assertEquals(DEFINITION, registry.findTool("test_tool").orElseThrow());
+    public void listsAndFindsOwnedToolsWithoutInvokingThem() {
+        var tool = new TrackingTool();
+        var registry = new AgentToolRegistry(List.of(source("first", tool)));
+        assertEquals(List.of(tool), registry.listTools());
+        assertSame(tool, registry.findTool("test_tool").orElseThrow());
         assertTrue(registry.findTool("missing").isEmpty());
+        assertEquals(String.class, tool.getInputType());
+        assertEquals(String.class, tool.getOutputType());
         assertThrows(UnsupportedOperationException.class, () -> registry.listTools().clear());
         registry.dispose();
     }
 
     @Test
-    public void rejectsDuplicateBeforeInstantiationAndLogsBothSources() {
+    public void rejectsBlankOrMissingMetadataBeforeInitializationAndDisposesEachTool() {
+        for (String value : Arrays.asList(null, "", " ")) {
+            var badName = new TrackingTool();
+            badName.name = value;
+            assertRejected(badName);
+            var badDescription = new TrackingTool();
+            badDescription.description = value;
+            assertRejected(badDescription);
+        }
+        var badInput = new TrackingTool();
+        badInput.input = null;
+        assertRejected(badInput);
+        var badOutput = new TrackingTool();
+        badOutput.output = null;
+        assertRejected(badOutput);
+    }
+
+    private void assertRejected(TrackingTool tool) {
+        var registry = new AgentToolRegistry(List.of(source("invalid", tool)));
+        assertTrue(registry.listTools().isEmpty());
+        assertEquals(0, tool.initialized);
+        assertEquals(1, tool.disposed);
+        registry.dispose();
+        assertEquals(1, tool.disposed);
+    }
+
+    @Test
+    public void rejectsGenericAndPrimitiveRootsWithoutInferringGenericArguments() {
+        for (Class<?> type : List.of(List.class, java.util.Map.class, java.util.Optional.class, int.class, void.class)) {
+            assertRejectedRoot(type, String.class);
+            assertRejectedRoot(String.class, type);
+        }
+    }
+
+    private <I, O> void assertRejectedRoot(Class<I> input, Class<O> output) {
+        var registry = new AgentToolRegistry(List.of(source("invalid.root",
+                new ToolStub<>("test", "Invalid root", input, output, args -> null))));
+        assertTrue(input + " / " + output, registry.listTools().isEmpty());
+        registry.dispose();
+    }
+
+    @Test
+    public void rejectsDuplicateBeforeInitializationDisposesItAndLogsBothSources() {
         Logger logger = (Logger) LoggerFactory.getLogger(AgentToolRegistry.class);
         var appender = new ListAppender<ILoggingEvent>();
         appender.start();
         logger.addAppender(appender);
-        var registry = new AgentToolRegistry(List.of(source("plugin.first", tool(DEFINITION))));
+        var original = new TrackingTool();
+        var duplicate = new TrackingTool();
+        var registry = new AgentToolRegistry(List.of(source("plugin.first", original)));
         try {
-            AgentToolSource<String, String> duplicate = new AgentToolSource<>() {
-                public String getId() { return "plugin.second"; }
-                public AgentToolDefinition<String, String> getDefinition() { return DEFINITION; }
-                public AgentTool<String, String> newInstance() { throw new AssertionError("Must not construct duplicate"); }
-            };
-            assertFalse(registry.register(duplicate));
-            assertEquals(List.of(DEFINITION), registry.listTools());
+            assertFalse(registry.register(source("plugin.second", duplicate)));
+            assertSame(original, registry.findTool(original.name).orElseThrow());
+            assertEquals(0, duplicate.initialized);
+            assertEquals(1, duplicate.disposed);
+            assertEquals(0, original.disposed);
             assertTrue(appender.list.stream().map(ILoggingEvent::getFormattedMessage)
                     .anyMatch(message -> message.contains("plugin.first") && message.contains("plugin.second")));
         } finally {
@@ -102,64 +123,66 @@ public class AgentToolRegistryTest {
             logger.detachAppender(appender);
             appender.stop();
         }
+        assertEquals(1, original.disposed);
+        assertEquals(1, duplicate.disposed);
     }
 
     @Test
     public void initializesAndDisposesOwnedToolsExactlyOnceInReverseOrder() {
-        var initialized = new AtomicInteger();
-        var disposed = new ArrayList<String>();
-        var registry = new AgentToolRegistry(List.of());
-        for (String name : List.of("first", "second")) {
-            var definition = new AgentToolDefinition<>(name, "Test tool", String.class, String.class);
-            AgentTool<String, String> tool = new AgentTool<>() {
-                public AgentToolDefinition<String, String> getDefinition() { return definition; }
-                public void initialise() { initialized.incrementAndGet(); }
-                public String execute(String input) { throw new AssertionError(); }
-                public void dispose() { disposed.add(name); }
-            };
-            assertTrue(registry.register(source(name, definition, tool)));
-        }
-        assertEquals(2, initialized.get());
+        var order = new ArrayList<String>();
+        var first = new TrackingTool(order);
+        first.name = "first";
+        var second = new TrackingTool(order);
+        second.name = "second";
+        var registry = new AgentToolRegistry(List.of(source("first", first), source("second", second)));
+        assertEquals(1, first.initialized);
+        assertEquals(1, second.initialized);
         registry.dispose();
         registry.dispose();
-        assertEquals(List.of("second", "first"), disposed);
+        assertEquals(List.of("second", "first"), order);
         assertTrue(registry.listTools().isEmpty());
         assertTrue(registry.findTool("first").isEmpty());
-        assertThrows(IllegalStateException.class, () -> registry.register(source("third", tool(DEFINITION))));
+        assertThrows(IllegalStateException.class, () -> registry.register(source("third", new TrackingTool())));
     }
 
     @Test
-    public void cleansUpFailedInitializationKeepsNameClaimAndLoadsNextSource() {
-        var disposed = new AtomicInteger();
-        AgentTool<String, String> broken = new AgentTool<>() {
-            public AgentToolDefinition<String, String> getDefinition() { return DEFINITION; }
-            public void initialise() { throw new IllegalStateException("Failed to initialize"); }
-            public String execute(String input) { throw new AssertionError(); }
-            public void dispose() { disposed.incrementAndGet(); }
-        };
-        var other = new AgentToolDefinition<>("other_tool", "Other tool", String.class, String.class);
-        var registry = new AgentToolRegistry(List.of(source("broken", broken), source("working", other, tool(other))));
-        assertEquals(1, disposed.get());
-        assertTrue(registry.findTool(DEFINITION.name()).isEmpty());
-        assertEquals(List.of(other), registry.listTools());
-        assertFalse(registry.register(source("duplicate", tool(DEFINITION))));
+    public void failedInitializationKeepsNameClaimAndDoesNotPreventOtherToolsLoading() {
+        var broken = new TrackingTool();
+        broken.failInitialization = true;
+        var working = new TrackingTool();
+        working.name = "other_tool";
+        var registry = new AgentToolRegistry(List.of(source("broken", broken), source("working", working)));
+        assertEquals(1, broken.disposed);
+        assertTrue(registry.findTool(broken.name).isEmpty());
+        assertEquals(List.of(working), registry.listTools());
+        var duplicate = new TrackingTool();
+        assertFalse(registry.register(source("duplicate", duplicate)));
+        assertEquals(0, duplicate.initialized);
+        assertEquals(1, duplicate.disposed);
         registry.dispose();
-        assertEquals(1, disposed.get());
+        assertEquals(1, broken.disposed);
     }
 
     @Test
-    public void registriesDoNotShareInstances() {
-        var instances = new AtomicInteger();
-        AgentToolSource<String, String> source = new AgentToolSource<>() {
-            public String getId() { return "factory"; }
-            public AgentToolDefinition<String, String> getDefinition() { return DEFINITION; }
-            public AgentTool<String, String> newInstance() { instances.incrementAndGet(); return tool(DEFINITION); }
+    public void invalidSchemaIsDisposedBeforeInitialization() {
+        var tool = new TrackingTool();
+        var registry = new AgentToolRegistry(List.of(), ignored -> { throw new IllegalArgumentException("Invalid schema"); });
+        assertFalse(registry.register(source("invalid.schema", tool)));
+        assertEquals(0, tool.initialized);
+        assertEquals(1, tool.disposed);
+        registry.dispose();
+        assertEquals(1, tool.disposed);
+    }
+
+    @Test
+    public void metadataFailureIsIsolatedAndDisposesConstructedTool() {
+        var broken = new TrackingTool() {
+            public String getName() { throw new IllegalStateException("Broken metadata"); }
         };
-        var first = new AgentToolRegistry(List.of(source));
-        var second = new AgentToolRegistry(List.of(source));
-        assertEquals(2, instances.get());
-        first.dispose();
-        assertEquals(List.of(DEFINITION), second.listTools());
-        second.dispose();
+        var working = new TrackingTool();
+        var registry = new AgentToolRegistry(List.of(source("broken", broken), source("working", working)));
+        assertEquals(List.of(working), registry.listTools());
+        assertEquals(1, broken.disposed);
+        registry.dispose();
     }
 }

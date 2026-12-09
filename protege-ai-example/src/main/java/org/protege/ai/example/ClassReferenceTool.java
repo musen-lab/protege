@@ -1,19 +1,29 @@
 package org.protege.ai.example;
 
 import org.protege.ai.api.AgentTool;
-import org.protege.ai.api.AgentToolDefinition;
 import org.semanticweb.owlapi.model.OWLClass;
 
 /** Demonstrates class conversion without looking up or changing an ontology. */
 public final class ClassReferenceTool implements AgentTool<OWLClass, OWLClass> {
 
-    static final AgentToolDefinition<OWLClass, OWLClass> DEFINITION = new AgentToolDefinition<>(
-            "example_class_reference", "Return a class reference unchanged. Does not check ontology membership.",
-            OWLClass.class, OWLClass.class);
+    @Override
+    public String getName() {
+        return "example_class_reference";
+    }
 
     @Override
-    public AgentToolDefinition<OWLClass, OWLClass> getDefinition() {
-        return DEFINITION;
+    public String getDescription() {
+        return "Return a class reference unchanged. Does not check ontology membership.";
+    }
+
+    @Override
+    public Class<OWLClass> getInputType() {
+        return OWLClass.class;
+    }
+
+    @Override
+    public Class<OWLClass> getOutputType() {
+        return OWLClass.class;
     }
 
     @Override

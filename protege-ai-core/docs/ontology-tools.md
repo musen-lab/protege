@@ -8,7 +8,7 @@ decides what the query means and describes those choices in the tool and argumen
 ## Choose the ontology and import scope
 
 - Resolve the active ontology once when the call runs. Do not save the active
-  ontology in the factory: the user can switch ontologies while the tool stays alive.
+  ontology during construction: the user can switch ontologies while the tool stays alive.
 - Say whether the tool reads only that ontology or also its imports. For OWL API
   methods that accept it, use `Imports.EXCLUDED` or `Imports.INCLUDED` explicitly.
   The imports closure includes the active ontology and its loaded imports,

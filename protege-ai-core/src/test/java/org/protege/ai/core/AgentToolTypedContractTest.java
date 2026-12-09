@@ -1,7 +1,6 @@
 package org.protege.ai.core;
 
 import org.junit.Test;
-import org.protege.ai.api.AgentToolDefinition;
 import org.protege.ai.api.AgentToolResult;
 import org.protege.ai.api.ToolFailure;
 
@@ -25,17 +24,5 @@ public class AgentToolTypedContractTest {
             assertEquals(status, failure.status());
             assertEquals("Failure", failure.content());
         }
-    }
-
-    @Test
-    public void definitionRequiresNameDescriptionAndBothTypes() {
-        assertThrows(IllegalArgumentException.class,
-                () -> new AgentToolDefinition<>(" ", "Find", String.class, String.class));
-        assertThrows(IllegalArgumentException.class,
-                () -> new AgentToolDefinition<>("find", " ", String.class, String.class));
-        assertThrows(NullPointerException.class,
-                () -> new AgentToolDefinition<>("find", "Find", null, String.class));
-        assertThrows(NullPointerException.class,
-                () -> new AgentToolDefinition<>("find", "Find", String.class, null));
     }
 }

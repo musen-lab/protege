@@ -4,7 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
-import org.protege.ai.api.AgentToolDefinition;
+import org.protege.ai.api.AgentTool;
 import org.protege.ai.api.AgentToolSchemas;
 import org.protege.ai.api.AgentToolSource;
 import org.protege.ai.api.JsonToolService;
@@ -41,26 +41,26 @@ public final class AgentToolJsonService implements JsonToolService, Disposable {
         return registry;
     }
 
-    private void prepare(AgentToolDefinition<?, ?> definition) {
-        // Check and cache the contract before the registry constructs the tool.
-        codecs.put(definition.name(), new ToolJsonCodec<>(definition, dataFactory));
+    private void prepare(AgentTool<?, ?> tool) {
+        // Read explicit type accessors and check the contract before initialization.
+        codecs.put(tool.getName(), new ToolJsonCodec<>(tool, dataFactory));
     }
 
     @Override
     public Optional<AgentToolSchemas> findSchemas(String name) {
-        return registry.findTool(name).map(definition -> codecs.get(definition.name()).schemas());
+        return registry.findTool(name).map(tool -> codecs.get(tool.getName()).schemas());
     }
 
     @Override
     public String exportDefinitions() {
         var catalog = catalogMapper.createArrayNode();
         try {
-            for (var definition : registry.listTools()) {
+            for (var tool : registry.listTools()) {
                 var entry = catalog.addObject()
-                        .put("name", definition.name())
-                        .put("description", definition.description());
+                        .put("name", tool.getName())
+                        .put("description", tool.getDescription());
                 // Use the cached schema even if the registry closes after taking the tool list snapshot.
-                entry.set("inputSchema", catalogMapper.readTree(codecs.get(definition.name()).schemas().inputSchema()));
+                entry.set("inputSchema", catalogMapper.readTree(codecs.get(tool.getName()).schemas().inputSchema()));
             }
             return catalogMapper.writeValueAsString(catalog);
         } catch (JsonProcessingException e) {

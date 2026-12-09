@@ -1,7 +1,6 @@
 package org.protege.ai.example;
 
 import org.protege.ai.api.AgentTool;
-import org.protege.ai.api.AgentToolDefinition;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.parameters.Imports;
 
@@ -11,11 +10,6 @@ import java.util.function.Supplier;
 /** A small read-only example, counting asserted content in the active ontology only. */
 public final class OntologyCountsTool implements AgentTool<OntologyCountsArguments, OntologyCountsResult> {
 
-    static final AgentToolDefinition<OntologyCountsArguments, OntologyCountsResult> DEFINITION =
-            new AgentToolDefinition<>("example_ontology_counts",
-                    "Count asserted classes and axioms in the active ontology, excluding imports.",
-                    OntologyCountsArguments.class, OntologyCountsResult.class);
-
     private final Supplier<OWLOntology> activeOntology;
 
     public OntologyCountsTool(Supplier<OWLOntology> activeOntology) {
@@ -23,8 +17,23 @@ public final class OntologyCountsTool implements AgentTool<OntologyCountsArgumen
     }
 
     @Override
-    public AgentToolDefinition<OntologyCountsArguments, OntologyCountsResult> getDefinition() {
-        return DEFINITION;
+    public String getName() {
+        return "example_ontology_counts";
+    }
+
+    @Override
+    public String getDescription() {
+        return "Count asserted classes and axioms in the active ontology, excluding imports.";
+    }
+
+    @Override
+    public Class<OntologyCountsArguments> getInputType() {
+        return OntologyCountsArguments.class;
+    }
+
+    @Override
+    public Class<OntologyCountsResult> getOutputType() {
+        return OntologyCountsResult.class;
     }
 
     @Override

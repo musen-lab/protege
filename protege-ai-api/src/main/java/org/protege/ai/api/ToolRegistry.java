@@ -6,7 +6,8 @@ import java.util.Optional;
 /** The tool discovery boundary used by agents and adapters. */
 public interface ToolRegistry {
 
-    List<AgentToolDefinition<?, ?>> listTools();
+    /** Returns a read-only snapshot of registered tools; the registry owns their lifecycle. */
+    List<? extends AgentTool<?, ?>> listTools();
 
-    Optional<AgentToolDefinition<?, ?>> findTool(String name);
+    Optional<AgentTool<?, ?>> findTool(String name);
 }

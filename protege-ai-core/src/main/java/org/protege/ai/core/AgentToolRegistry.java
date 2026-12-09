@@ -1,7 +1,6 @@
 package org.protege.ai.core;
 
 import org.protege.ai.api.AgentTool;
-import org.protege.ai.api.AgentToolDefinition;
 import org.protege.ai.api.AgentToolSource;
 import org.protege.ai.api.ToolRegistry;
 import org.protege.editor.core.Disposable;
@@ -18,38 +17,27 @@ import java.util.function.Consumer;
 
 /** Owns tool registration, discovery, and lifecycle for one editor kit. */
 public final class AgentToolRegistry implements ToolRegistry, Disposable {
-
     private static final Logger logger = LoggerFactory.getLogger(AgentToolRegistry.class);
 
-    private static final class Entry<I, O> {
-        final String sourceId;
-        final AgentToolDefinition<I, O> definition;
-        final AgentTool<I, O> tool;
+    private record Entry(String sourceId, AgentTool<?, ?> tool) {}
 
-        Entry(String sourceId, AgentToolDefinition<I, O> definition, AgentTool<I, O> tool) {
-            this.sourceId = sourceId;
-            this.definition = definition;
-            this.tool = tool;
-        }
-    }
-
-    private final Map<String, Entry<?, ?>> tools = new LinkedHashMap<>();
+    private final Map<String, Entry> tools = new LinkedHashMap<>();
     private final Map<String, String> claimedNames = new LinkedHashMap<>();
-    private final Consumer<AgentToolDefinition<?, ?>> checkDefinition;
+    private final Consumer<AgentTool<?, ?>> checkContract;
     private boolean disposed;
 
     public AgentToolRegistry(Iterable<? extends AgentToolSource<?, ?>> sources) {
-        this(sources, definition -> {});
+        this(sources, tool -> {});
     }
 
-    // The desktop wiring supplies its contract check without making the registry depend on a format.
+    // Desktop wiring checks JSON contracts without making the registry depend on a format.
     AgentToolRegistry(Iterable<? extends AgentToolSource<?, ?>> sources,
-                      Consumer<AgentToolDefinition<?, ?>> checkDefinition) {
-        this.checkDefinition = Objects.requireNonNull(checkDefinition);
+                      Consumer<AgentTool<?, ?>> checkContract) {
+        this.checkContract = Objects.requireNonNull(checkContract);
         sources.forEach(this::register);
     }
 
-    /** Rejects duplicate names before constructing the second tool. */
+    /** Constructs tools to read metadata; rejects invalid or duplicate tools before initialization. */
     public synchronized <I, O> boolean register(AgentToolSource<I, O> source) {
         if (disposed) {
             throw new IllegalStateException("Tool registry is closed");
@@ -58,20 +46,20 @@ public final class AgentToolRegistry implements ToolRegistry, Disposable {
         String sourceId = "<unknown>";
         try {
             sourceId = Objects.requireNonNull(source.getId());
-            AgentToolDefinition<I, O> definition = Objects.requireNonNull(source.getDefinition());
-            String previous = claimedNames.putIfAbsent(definition.name(), sourceId);
+            tool = Objects.requireNonNull(source.newInstance(), "Tool source returned null");
+            String name = requireText(tool.getName(), "Tool name");
+            String previous = claimedNames.putIfAbsent(name, sourceId);
             if (previous != null) {
-                logger.warn("Rejecting tool '{}' from '{}': already claimed by '{}'",
-                        definition.name(), sourceId, previous);
+                logger.warn("Rejecting tool '{}' from '{}': already claimed by '{}'", name, sourceId, previous);
+                disposeTool(tool, sourceId);
                 return false;
             }
-            checkDefinition.accept(definition);
-            tool = Objects.requireNonNull(source.newInstance(), "Tool factory returned null");
-            if (!definition.equals(tool.getDefinition())) {
-                throw new IllegalArgumentException("Tool definition does not match its factory's definition");
-            }
+            requireText(tool.getDescription(), "Tool description");
+            requireRootType(tool.getInputType(), "input");
+            requireRootType(tool.getOutputType(), "output");
+            checkContract.accept(tool);
             tool.initialise();
-            tools.put(definition.name(), new Entry<>(sourceId, definition, tool));
+            tools.put(name, new Entry(sourceId, tool));
             return true;
         } catch (Exception | LinkageError e) {
             logger.warn("Could not load tool from '{}'", sourceId, e);
@@ -82,31 +70,46 @@ public final class AgentToolRegistry implements ToolRegistry, Disposable {
         }
     }
 
-    @Override
-    public synchronized List<AgentToolDefinition<?, ?>> listTools() {
-        return tools.values().stream().<AgentToolDefinition<?, ?>>map(entry -> entry.definition).toList();
+    private static String requireText(String value, String label) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(label + " must not be blank");
+        }
+        return value;
+    }
+
+    private static void requireRootType(Class<?> type, String label) {
+        Objects.requireNonNull(type, "Tool " + label + " type must not be null");
+        if (type.isPrimitive() || type.getTypeParameters().length != 0) {
+            throw new IllegalArgumentException("Tool " + label
+                    + " type must be a non-generic reference class; use a concrete wrapper for generic roots");
+        }
     }
 
     @Override
-    public synchronized Optional<AgentToolDefinition<?, ?>> findTool(String name) {
-        return Optional.ofNullable(tools.get(name)).map(entry -> entry.definition);
+    public synchronized List<? extends AgentTool<?, ?>> listTools() {
+        return tools.values().stream().map(Entry::tool).toList();
+    }
+
+    @Override
+    public synchronized Optional<AgentTool<?, ?>> findTool(String name) {
+        return Optional.ofNullable(tools.get(name)).map(Entry::tool);
     }
 
     /** Disposes the registered tools exactly once, in reverse registration order. */
     @Override
     public void dispose() {
-        List<Entry<?, ?>> idle = new ArrayList<>();
+        List<Entry> owned;
         synchronized (this) {
             if (disposed) {
                 return;
             }
             disposed = true;
-            idle.addAll(tools.values());
+            owned = new ArrayList<>(tools.values());
             tools.clear();
             claimedNames.clear();
         }
-        for (Entry<?, ?> entry : idle.reversed()) {
-            disposeTool(entry.tool, entry.sourceId);
+        for (Entry entry : owned.reversed()) {
+            disposeTool(entry.tool(), entry.sourceId());
         }
     }
 

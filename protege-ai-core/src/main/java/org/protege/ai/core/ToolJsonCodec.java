@@ -10,7 +10,7 @@ import com.fasterxml.jackson.databind.cfg.CoercionAction;
 import com.fasterxml.jackson.databind.cfg.CoercionInputShape;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.type.LogicalType;
-import org.protege.ai.api.AgentToolDefinition;
+import org.protege.ai.api.AgentTool;
 import org.protege.ai.api.AgentToolSchemas;
 import org.protege.ai.api.ToolFailure.Detail;
 import org.semanticweb.owlapi.model.OWLDataFactory;
@@ -30,7 +30,7 @@ final class ToolJsonCodec<I, O> {
     private final ToolJsonSchema inputSchema;
     private final ToolJsonSchema outputSchema;
 
-    ToolJsonCodec(AgentToolDefinition<I, O> definition, OWLDataFactory dataFactory) {
+    ToolJsonCodec(AgentTool<I, O> tool, OWLDataFactory dataFactory) {
         var mapper = JsonMapper.builder()
                 .addModule(new OwlClassJsonModule(dataFactory))
                 .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
@@ -47,14 +47,14 @@ final class ToolJsonCodec<I, O> {
                 .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
                 .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail);
         var generator = new ToolSchemaGenerator(mapper);
-        schemas = new AgentToolSchemas(generator.generate(definition.argumentType()),
-                generator.generate(definition.resultType()));
+        schemas = new AgentToolSchemas(generator.generate(tool.getInputType()),
+                generator.generate(tool.getOutputType()));
         inputSchema = new ToolJsonSchema(mapper, schemas.inputSchema());
         outputSchema = new ToolJsonSchema(mapper, schemas.outputSchema());
         jsonReader = mapper.readerFor(JsonNode.class);
-        reader = mapper.readerFor(definition.argumentType());
-        writer = mapper.writerFor(definition.resultType());
-        resultType = definition.resultType();
+        reader = mapper.readerFor(tool.getInputType());
+        writer = mapper.writerFor(tool.getOutputType());
+        resultType = tool.getOutputType();
     }
 
     AgentToolSchemas schemas() {
