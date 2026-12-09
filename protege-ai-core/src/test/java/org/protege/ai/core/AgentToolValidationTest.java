@@ -5,7 +5,7 @@ import com.fasterxml.jackson.annotation.OptBoolean;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.Test;
 import org.protege.ai.api.AgentTool;
-import org.protege.ai.api.AgentToolSource;
+import org.protege.ai.core.plugin.AgentToolPlugin;
 import org.protege.ai.api.ToolNullable;
 
 import java.util.List;
@@ -28,8 +28,8 @@ public class AgentToolValidationTest {
     public record RecursiveDefault(@JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "{}") RecursiveDefault next) {}
 
     private AgentToolJsonService jsonTools() {
-        return new AgentToolJsonService(List.of(new AgentToolSource<Search, String>() {
-            public String getId() { return "test.validation"; }
+        return new AgentToolJsonService(List.of(
+                new AgentToolPlugin<Search, String>(TestPluginRuntime.extension("test.validation", "unused"), null) {
             public AgentTool<Search, String> newInstance() {
                 return new ToolStub<>("test", "Validate declarations", Search.class, String.class,
                         args -> { throw new AssertionError("Discovery must not execute tools"); });
@@ -42,8 +42,8 @@ public class AgentToolValidationTest {
         for (Class<?> input : List.of(RequiredDefault.class, OptionalWithoutValue.class, BadJson.class,
                 BadEnum.class, BadNull.class, BadNumber.class, NullablePrimitive.class, RecursiveDefault.class)) {
             var created = new AtomicInteger();
-            var jsonTools = new AgentToolJsonService(List.of(new AgentToolSource<Object, String>() {
-                public String getId() { return "test.invalid"; }
+            var jsonTools = new AgentToolJsonService(List.of(
+                    new AgentToolPlugin<Object, String>(TestPluginRuntime.extension("test.invalid", "unused"), null) {
                 @SuppressWarnings("unchecked")
                 public AgentTool<Object, String> newInstance() {
                     created.incrementAndGet();

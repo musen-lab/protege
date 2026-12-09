@@ -50,6 +50,11 @@ ontology in the factory. See [Writing an ontology tool](docs/ontology-tools.md).
 
 ## Discover tools
 
+`AgentToolPlugin` is the concrete descriptor for one `plugin.xml` contribution.
+The loader creates it with the owning editor kit; it loads the contributed factory
+and creates configured tool instances. The registry and JSON service accept these
+descriptors directly. There is no separate source interface or descriptor implementation class.
+
 Obtain the services on the Swing thread, normally in a hook's `initialise()`, and
 keep the references. The editor kit stores them in the model manager's
 unsynchronized map, which Protégé writes on the Swing thread.

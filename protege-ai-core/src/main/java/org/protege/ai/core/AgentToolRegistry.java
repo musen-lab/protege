@@ -1,7 +1,7 @@
 package org.protege.ai.core;
 
 import org.protege.ai.api.AgentTool;
-import org.protege.ai.api.AgentToolSource;
+import org.protege.ai.core.plugin.AgentToolPlugin;
 import org.protege.ai.api.ToolRegistry;
 import org.protege.editor.core.Disposable;
 import org.slf4j.Logger;
@@ -26,27 +26,27 @@ public final class AgentToolRegistry implements ToolRegistry, Disposable {
     private final Consumer<AgentTool<?, ?>> checkContract;
     private boolean disposed;
 
-    public AgentToolRegistry(Iterable<? extends AgentToolSource<?, ?>> sources) {
-        this(sources, tool -> {});
+    public AgentToolRegistry(Iterable<? extends AgentToolPlugin<?, ?>> plugins) {
+        this(plugins, tool -> {});
     }
 
     // Desktop wiring checks JSON contracts without making the registry depend on a format.
-    AgentToolRegistry(Iterable<? extends AgentToolSource<?, ?>> sources,
+    AgentToolRegistry(Iterable<? extends AgentToolPlugin<?, ?>> plugins,
                       Consumer<AgentTool<?, ?>> checkContract) {
         this.checkContract = Objects.requireNonNull(checkContract);
-        sources.forEach(this::register);
+        plugins.forEach(this::register);
     }
 
     /** Constructs tools to read metadata; rejects invalid or duplicate tools before initialization. */
-    public synchronized <I, O> boolean register(AgentToolSource<I, O> source) {
+    public synchronized boolean register(AgentToolPlugin<?, ?> plugin) {
         if (disposed) {
             throw new IllegalStateException("Tool registry is closed");
         }
-        AgentTool<I, O> tool = null;
+        AgentTool<?, ?> tool = null;
         String sourceId = "<unknown>";
         try {
-            sourceId = Objects.requireNonNull(source.getId());
-            tool = Objects.requireNonNull(source.newInstance(), "Tool source returned null");
+            sourceId = Objects.requireNonNull(plugin.getId());
+            tool = Objects.requireNonNull(plugin.newInstance(), "Tool plugin returned null");
             String name = requireText(tool.getName(), "Tool name");
             String previous = claimedNames.putIfAbsent(name, sourceId);
             if (previous != null) {

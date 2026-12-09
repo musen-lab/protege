@@ -3,7 +3,7 @@ package org.protege.ai.core;
 import org.junit.Test;
 import org.protege.ai.api.AgentTool;
 import org.protege.ai.api.AgentToolFactory;
-import org.protege.ai.core.plugin.AgentToolPluginImpl;
+import org.protege.ai.core.plugin.AgentToolPlugin;
 import org.protege.editor.core.Disposable;
 import org.protege.editor.core.editorkit.plugin.EditorKitHookPluginImpl;
 import org.protege.editor.owl.OWLEditorKit;
@@ -92,7 +92,7 @@ public class AgentToolPluginTest {
         var extension = TestPluginRuntime.extension("test.factory", TestFactory.class.getName());
         var kit = editorKit();
         try (var runtime = new TestPluginRuntime(extension)) {
-            var plugin = new AgentToolPluginImpl<String, String>(extension, kit);
+            var plugin = new AgentToolPlugin<String, String>(extension, kit);
             assertEquals("test.factory", plugin.getId());
             var first = (TestTool) plugin.newInstance();
             var second = (TestTool) plugin.newInstance();
@@ -113,7 +113,7 @@ public class AgentToolPluginTest {
         for (Class<?> factory : new Class<?>[] { NullFactory.class, ThrowingFactory.class }) {
             var extension = TestPluginRuntime.extension("test.failure", factory.getName());
             try (var runtime = new TestPluginRuntime(extension)) {
-                var plugin = new AgentToolPluginImpl<String, String>(extension, editorKit());
+                var plugin = new AgentToolPlugin<String, String>(extension, editorKit());
                 var failure = assertThrows(IllegalStateException.class, plugin::newInstance);
                 assertNotNull(failure.getCause());
                 var registry = AgentToolServices.getRegistry(editorKit());
@@ -141,7 +141,7 @@ public class AgentToolPluginTest {
         for (String type : new String[] { NotAFactory.class.getName(), " ", MissingConstructorFactory.class.getName() }) {
             var extension = TestPluginRuntime.extension("test.invalid", type);
             try (var runtime = new TestPluginRuntime(extension)) {
-                var plugin = new AgentToolPluginImpl<String, String>(extension, editorKit());
+                var plugin = new AgentToolPlugin<String, String>(extension, editorKit());
                 assertThrows(Exception.class, plugin::newInstance);
             }
         }

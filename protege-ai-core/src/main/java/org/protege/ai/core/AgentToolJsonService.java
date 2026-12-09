@@ -6,7 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import org.protege.ai.api.AgentTool;
 import org.protege.ai.api.AgentToolSchemas;
-import org.protege.ai.api.AgentToolSource;
+import org.protege.ai.core.plugin.AgentToolPlugin;
 import org.protege.ai.api.JsonToolService;
 import org.protege.editor.core.Disposable;
 import org.semanticweb.owlapi.apibinding.OWLManager;
@@ -27,14 +27,14 @@ public final class AgentToolJsonService implements JsonToolService, Disposable {
     private final OWLDataFactory dataFactory;
     private final AgentToolRegistry registry;
 
-    public AgentToolJsonService(Iterable<? extends AgentToolSource<?, ?>> sources) {
-        this(sources, OWLManager.getOWLDataFactory());
+    public AgentToolJsonService(Iterable<? extends AgentToolPlugin<?, ?>> plugins) {
+        this(plugins, OWLManager.getOWLDataFactory());
     }
 
-    public AgentToolJsonService(Iterable<? extends AgentToolSource<?, ?>> sources, OWLDataFactory dataFactory) {
+    public AgentToolJsonService(Iterable<? extends AgentToolPlugin<?, ?>> plugins, OWLDataFactory dataFactory) {
         this.dataFactory = Objects.requireNonNull(dataFactory);
         registry = new AgentToolRegistry(List.of(), this::prepare);
-        sources.forEach(registry::register);
+        plugins.forEach(registry::register);
     }
 
     public AgentToolRegistry registry() {

@@ -5,7 +5,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.junit.Test;
 import org.protege.ai.api.AgentTool;
-import org.protege.ai.api.AgentToolSource;
+import org.protege.ai.core.plugin.AgentToolPlugin;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
@@ -39,9 +39,8 @@ public class AgentToolRegistryTest {
         public void dispose() { disposed++; disposalOrder.add(name); }
     }
 
-    private static <I, O> AgentToolSource<I, O> source(String id, AgentTool<I, O> tool) {
-        return new AgentToolSource<>() {
-            public String getId() { return id; }
+    private static <I, O> AgentToolPlugin<I, O> source(String id, AgentTool<I, O> tool) {
+        return new AgentToolPlugin<>(TestPluginRuntime.extension(id, "unused"), null) {
             public AgentTool<I, O> newInstance() { return tool; }
         };
     }

@@ -5,7 +5,7 @@ import com.fasterxml.jackson.annotation.OptBoolean;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.Test;
 import org.protege.ai.api.AgentTool;
-import org.protege.ai.api.AgentToolSource;
+import org.protege.ai.core.plugin.AgentToolPlugin;
 import org.semanticweb.owlapi.model.OWLClass;
 
 import java.util.List;
@@ -22,8 +22,8 @@ public class AgentToolOwlClassTest {
 
     @Test
     public void classSchemasDescribeAbsoluteIriStrings() throws Exception {
-        var jsonTools = new AgentToolJsonService(List.of(new AgentToolSource<Arguments, Result>() {
-            public String getId() { return "test.owlClass"; }
+        var jsonTools = new AgentToolJsonService(List.of(
+                new AgentToolPlugin<Arguments, Result>(TestPluginRuntime.extension("test.owlClass", "unused"), null) {
             public AgentTool<Arguments, Result> newInstance() {
                 return new ToolStub<>("test", "Class schemas", Arguments.class, Result.class,
                         args -> { throw new AssertionError("Discovery must not execute tools"); });
@@ -54,8 +54,8 @@ public class AgentToolOwlClassTest {
         var constructed = new AtomicInteger();
         var jsonTools = new AgentToolJsonService(List.of());
         try {
-            assertFalse(jsonTools.registry().register(new AgentToolSource<I, String>() {
-                public String getId() { return "test.badClassDefault"; }
+            assertFalse(jsonTools.registry().register(
+                    new AgentToolPlugin<I, String>(TestPluginRuntime.extension("test.badClassDefault", "unused"), null) {
                 public AgentTool<I, String> newInstance() {
                     constructed.incrementAndGet();
                     return new ToolStub<>("test", "Bad default", input, String.class, value -> "unused");

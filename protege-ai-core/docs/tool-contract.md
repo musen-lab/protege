@@ -117,7 +117,10 @@ conversion inside its implementation.
 ## Updating older plugins
 
 Obtain discovery services with `AgentToolServices.getRegistry(editorKit)` and
-`AgentToolServices.getJsonTools(editorKit)`. Use `listTools`, `findTool`,
+`AgentToolServices.getJsonTools(editorKit)`. Core registry/JSON-service constructors
+and registration now accept concrete `AgentToolPlugin` descriptors. The
+`AgentToolSource` interface and `AgentToolPluginImpl` class are removed;
+`AgentToolPlugin` is a class rather than an interface. Recompile affected callers. Use `listTools`, `findTool`,
 `findSchemas`, and `exportDefinitions`; both registry execution overloads and JSON
 service execution have been removed without a replacement invocation API.
 Replace the removed `AgentToolDefinition`/`getDefinition()` API with explicit

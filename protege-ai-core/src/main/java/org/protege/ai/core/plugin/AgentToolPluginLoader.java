@@ -15,6 +15,6 @@ public final class AgentToolPluginLoader extends AbstractPluginLoader<AgentToolP
 
     @Override
     protected AgentToolPlugin<?, ?> createInstance(IExtension extension) {
-        return new AgentToolPluginImpl<>(extension, editorKit);
+        return new AgentToolPlugin<>(extension, editorKit);
     }
 }

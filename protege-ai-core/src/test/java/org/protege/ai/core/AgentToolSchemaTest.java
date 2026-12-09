@@ -16,7 +16,7 @@ import com.networknt.schema.SchemaLocation;
 import com.networknt.schema.SpecVersion;
 import org.junit.Test;
 import org.protege.ai.api.AgentTool;
-import org.protege.ai.api.AgentToolSource;
+import org.protege.ai.core.plugin.AgentToolPlugin;
 import org.protege.ai.api.JsonToolService;
 import org.semanticweb.owlapi.model.OWLClassExpression;
 import org.slf4j.LoggerFactory;
@@ -44,9 +44,8 @@ public class AgentToolSchemaTest {
 
     public record Empty() {}
 
-    private <I, O> AgentToolSource<I, O> source(Class<I> input, Class<O> output, ToolStub.Invocation<I, O> invocation) {
-        return new AgentToolSource<>() {
-            public String getId() { return "test.schema"; }
+    private <I, O> AgentToolPlugin<I, O> source(Class<I> input, Class<O> output, ToolStub.Invocation<I, O> invocation) {
+        return new AgentToolPlugin<>(TestPluginRuntime.extension("test.schema", "unused"), null) {
             public AgentTool<I, O> newInstance() {
                 return new ToolStub<>("test", "Test schemas", input, output, invocation);
             }
@@ -188,8 +187,8 @@ public class AgentToolSchemaTest {
 
     private <I, O> void assertRejected(Class<I> input, Class<O> output, AtomicInteger constructed) {
         var jsonTools = new AgentToolJsonService(List.of());
-        assertFalse(input + " / " + output, jsonTools.registry().register(new AgentToolSource<I, O>() {
-            public String getId() { return "test.unsupported"; }
+        assertFalse(input + " / " + output, jsonTools.registry().register(
+                new AgentToolPlugin<I, O>(TestPluginRuntime.extension("test.unsupported", "unused"), null) {
             public AgentTool<I, O> newInstance() {
                 constructed.incrementAndGet();
                 return new ToolStub<>("test", "Unsupported", input, output, args -> null);

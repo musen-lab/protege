@@ -12,7 +12,7 @@ import com.networknt.schema.SchemaLocation;
 import com.networknt.schema.SpecVersion;
 import org.junit.Test;
 import org.protege.ai.api.AgentTool;
-import org.protege.ai.api.AgentToolSource;
+import org.protege.ai.core.plugin.AgentToolPlugin;
 import org.protege.ai.api.JsonToolService;
 import org.protege.ai.api.ToolNullable;
 import org.semanticweb.owlapi.model.OWLClass;
@@ -40,9 +40,8 @@ public class AgentToolExportTest {
             @JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "0.12345678901234567890123456789")
             BigDecimal amount) {}
 
-    private <I> AgentToolSource<I, String> source(String id, String name, String description, Class<I> input) {
-        return new AgentToolSource<>() {
-            public String getId() { return id; }
+    private <I> AgentToolPlugin<I, String> source(String id, String name, String description, Class<I> input) {
+        return new AgentToolPlugin<>(TestPluginRuntime.extension(id, "unused"), null) {
             public AgentTool<I, String> newInstance() {
                 return new ToolStub<>(name, description, input, String.class, arguments -> {
                     fail("Export must not invoke tools");
@@ -68,8 +67,8 @@ public class AgentToolExportTest {
         try {
             assertFalse(jsonTools.registry().register(source("duplicate.search", "search", "Wrong description", String.class)));
             var disposed = new AtomicInteger();
-            assertFalse(jsonTools.registry().register(new AgentToolSource<String, String>() {
-                public String getId() { return "plugin.failed"; }
+            assertFalse(jsonTools.registry().register(
+                    new AgentToolPlugin<String, String>(TestPluginRuntime.extension("plugin.failed", "unused"), null) {
                 public AgentTool<String, String> newInstance() {
                     return new AgentTool<>() {
                         public String getName() { return "failed"; }
