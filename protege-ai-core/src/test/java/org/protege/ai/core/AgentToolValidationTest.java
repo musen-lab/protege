@@ -4,12 +4,9 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.OptBoolean;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.Test;
-import org.protege.ai.api.AgentTool;
-import org.protege.ai.core.plugin.AgentToolPlugin;
 import org.protege.ai.api.ToolNullable;
 
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.*;
 
@@ -27,56 +24,80 @@ public class AgentToolValidationTest {
     public record NullablePrimitive(@ToolNullable int count) {}
     public record RecursiveDefault(@JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "{}") RecursiveDefault next) {}
 
-    private AgentToolJsonService jsonTools() {
-        return new AgentToolJsonService(List.of(
-                new AgentToolPlugin<Search, String>(TestPluginRuntime.extension("test.validation", "unused"), null) {
-            public AgentTool<Search, String> newInstance() {
-                return new ToolStub<>("test", "Validate declarations", Search.class, String.class,
-                        args -> { throw new AssertionError("Discovery must not execute tools"); });
-            }
-        }));
-    }
-
     @Test
-    public void rejectsInvalidDeclarationsBeforeInitialization() {
+    public void rejectsInvalidDeclarationsAtCodecConstruction() {
         for (Class<?> input : List.of(RequiredDefault.class, OptionalWithoutValue.class, BadJson.class,
                 BadEnum.class, BadNull.class, BadNumber.class, NullablePrimitive.class, RecursiveDefault.class)) {
-            var created = new AtomicInteger();
-            var jsonTools = new AgentToolJsonService(List.of(
-                    new AgentToolPlugin<Object, String>(TestPluginRuntime.extension("test.invalid", "unused"), null) {
-                @SuppressWarnings("unchecked")
-                public AgentTool<Object, String> newInstance() {
-                    created.incrementAndGet();
-                    return new ToolStub<>("test", "Invalid declaration", (Class<Object>) input, String.class, args -> "ok");
-                }
-            }));
-            assertEquals(input.getName(), 1, created.get());
-            assertTrue(input.getName(), jsonTools.registry().listTools().isEmpty());
-            jsonTools.dispose();
+            assertThrows(input.getName(), IllegalArgumentException.class, () -> new ToolJsonCodec<>(input, String.class));
         }
     }
 
     @Test
-    public void discoveryAdvertisesOptionalDefaultAndNullRules() throws Exception {
-        var jsonTools = jsonTools();
-        var schema = new ObjectMapper().readTree(jsonTools.findSchemas("test").orElseThrow().inputSchema());
+    public void schemasAdvertiseOptionalDefaultAndNullRules() throws Exception {
+        var codec = new ToolJsonCodec<>(Search.class, String.class);
+        var schema = new ObjectMapper().readTree(codec.schemas().inputSchema());
         assertEquals("[\"label\"]", schema.get("required").toString());
         assertEquals("ALL", schema.at("/properties/scope/default").asText());
         assertTrue(schema.at("/properties/note/type").toString().contains("null"));
-        jsonTools.dispose();
     }
 
     @Test
-    public void loadsSchemaResourcesEvenWhenTheCallerCannotSeeThem() {
+    public void loadsSchemaResourcesEvenWhenTheCallerCannotSeeThem() throws Exception {
         Thread thread = Thread.currentThread();
         ClassLoader previous = thread.getContextClassLoader();
         try {
             thread.setContextClassLoader(new ClassLoader(null) {});
-            var jsonTools = jsonTools();
-            assertTrue(jsonTools.findSchemas("test").isPresent());
-            jsonTools.dispose();
+            var codec = new ToolJsonCodec<>(Search.class, String.class);
+            assertEquals(new Search("Pizza", Scope.ALL, null), codec.readArguments("{\"label\":\"Pizza\"}"));
         } finally {
             thread.setContextClassLoader(previous);
         }
+    }
+
+    @Test
+    public void appliesDefaultsAndRejectsMalformedOrMismatchedInput() throws Exception {
+        var codec = new ToolJsonCodec<>(Search.class, String.class);
+        assertEquals(new Search("Pizza", Scope.ALL, null), codec.readArguments("{\"label\":\"Pizza\"}"));
+        assertEquals(new Search("Pizza", Scope.DIRECT, null),
+                codec.readArguments("{\"label\":\"Pizza\",\"scope\":\"DIRECT\",\"note\":null}"));
+        assertThrows(InvalidToolArgumentsException.class, () -> codec.readArguments(null));
+        for (String input : List.of("", "not json", "null", "{}", "{\"label\":null}",
+                "{\"label\":42}", "{\"label\":\"Pizza\",\"scope\":null}",
+                "{\"label\":\"Pizza\",\"scope\":\"WRONG\"}",
+                "{\"label\":\"Pizza\",\"extra\":true}",
+                "{\"label\":\"Pizza\",\"label\":\"Other\"}", "{\"label\":\"Pizza\"} {}")) {
+            assertThrows(input, InvalidToolArgumentsException.class, () -> codec.readArguments(input));
+        }
+        var error = assertThrows(InvalidToolArgumentsException.class, () -> codec.readArguments("{\"label\":null}"));
+        assertFalse(error.details().isEmpty());
+        assertThrows(UnsupportedOperationException.class, () -> error.details().clear());
+    }
+
+    public record Child(@JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "3") int count) {}
+    public record Parent(@JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "[{}]") List<Child> children) {}
+
+    @Test
+    public void defaultsAreNotSharedAcrossConversions() throws Exception {
+        var codec = new ToolJsonCodec<>(Parent.class, Parent.class);
+        var first = codec.readArguments("{}");
+        first.children().clear();
+        assertEquals(List.of(new Child(3)), codec.readArguments("{}").children());
+    }
+
+    public record Count(int count) {}
+    public record Strings(List<String> values) {}
+    public record DefaultResult(@JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "\"ALL\"") Scope scope) {}
+
+    @Test
+    public void validatesNumericInputAndDoesNotRepairInvalidOutput() throws Exception {
+        var codec = new ToolJsonCodec<>(Count.class, Strings.class);
+        assertEquals(new Count(7), codec.readArguments("{\"count\":7.0}"));
+        for (String value : List.of("\"7\"", "7.1", "2147483648", "null")) {
+            assertThrows(InvalidToolArgumentsException.class, () -> codec.readArguments("{\"count\":" + value + "}"));
+        }
+        assertEquals("{\"values\":[\"Pizza\"]}", codec.writeResult(new Strings(List.of("Pizza"))));
+        assertThrows(IllegalArgumentException.class, () -> codec.writeResult(new Strings(java.util.Arrays.asList("Pizza", null))));
+        var defaults = new ToolJsonCodec<>(String.class, DefaultResult.class);
+        assertThrows(IllegalArgumentException.class, () -> defaults.writeResult(new DefaultResult(null)));
     }
 }

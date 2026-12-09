@@ -2,9 +2,11 @@
 
 [Back to the registry guide](../README.md)
 
-`JsonToolService` describes declared Java input and result types as JSON Schemas.
-It checks contracts during registration and exports definitions. Neither it nor
-`ToolRegistry` executes tools. Tool authors do not maintain separate schemas.
+`ToolJsonCodec<I, O>` generates JSON schemas and converts values from explicit
+Java input/output classes. It is a standalone core class with no tool, registry,
+plugin, editor-kit, or agent-framework dependency. Callers construct it when JSON
+is needed; the registry does not generate schemas or export a JSON catalog.
+Neither the codec nor `ToolRegistry` executes tools.
 
 ## Supported types
 
@@ -25,9 +27,9 @@ instead of returning a root `List<Result>`. Explicit `Class<I>`/`Class<O>` acces
 identify the root types; nested fields are inspected for schema generation.
 
 Maps, untyped `Object` values, raw lists, `byte[]`, `char[]`, other OWL types, and
-custom Jackson conversions are not supported. The JSON service rejects unsupported
-types before the tool is initialized. Registration logs the source and reason.
-Desktop registration includes this check; a standalone registry does not require JSON support.
+custom Jackson conversions are not supported by the codec. Codec construction
+rejects unsupported types; the caller/agent adapter must report that incompatibility.
+An otherwise valid Java tool can still register and initialize without JSON support.
 
 ## Required fields, defaults, and nulls
 
@@ -49,8 +51,10 @@ public record SearchArguments(
   cannot have defaults.
 - Defaults are JSON values. In Java, `defaultValue = "42"` declares a number;
   `defaultValue = "\"ALL\""` declares a string.
-- Core checks defaults at registration. Discovery does not apply defaults to
-  arguments or validate calls; there is no execution API on these services.
+- The codec checks default declarations during construction. `readArguments()`
+  applies fresh input defaults before validation and binding; explicit null does
+  not select a default. `writeResult()` validates output and never repairs it with
+  defaults. The registry neither checks these rules nor converts arguments.
 
 `@ToolNullable` allows null without making a field optional. Its position matters:
 
@@ -74,19 +78,26 @@ Jackson annotations exported by core; they do not supply their own mapper.
 
 An `OWLClass` is represented in schemas as an absolute IRI string, including when
 nested in records, beans, lists, and arrays. The schema uses `type: string`,
-`format: iri`, and a valid-scheme pattern. Class defaults are checked at registration.
+`format: iri`, and a valid-scheme pattern. Class defaults are checked during codec construction.
 Schema discovery does not resolve classes, check ontology membership, or add axioms.
 
-Tests can supply a plain OWL API factory through
-`new AgentToolJsonService(sources, dataFactory)`, without an editor kit.
-The one-argument constructor uses OWL API's default factory.
+Callers can supply a plain OWL API factory through
+`new ToolJsonCodec<>(Input.class, Output.class, dataFactory)`, without an editor kit.
+The two-argument constructor uses OWL API's default factory. `readArguments()` uses
+that factory to create class references; `writeResult()` writes their IRIs.
 
 ## Validation and failures
 
-Registration validates definitions, schemas, and defaults. It does not execute
-or validate tool calls. Tools may still throw `AgentToolException` for expected
-failures; direct callers must handle exceptions themselves. The registry no longer
-converts exceptions into `ToolFailure` results or tracks running calls.
+Registration validates basic metadata and root type declarations only.
+`ToolJsonCodec.schemas()` returns cached draft-2020-12 input/output schema strings.
+`readArguments()` throws public `InvalidToolArgumentsException` for invalid JSON
+input, with immutable field details when available. `writeResult()` serializes
+and validates the declared output; invalid output raises an exception. Binding
+errors do not expose arbitrary constructor/serializer messages in their top-level
+messages. No codec method invokes a tool or converts failures into execution results.
+
+Tools may still throw `AgentToolException` for expected execution failures; callers
+handle those themselves. The registry does not track running calls.
 
 The existing `ToolExecutionResult`, `AgentToolResult`, `ToolFailure`, and
 `ToolStatus` value types remain available, but the discovery services do not
@@ -101,9 +112,9 @@ produce execution results.
 - Each tool supplies stable `getName()`, `getDescription()`, `getInputType()`, and
   `getOutputType()` accessors. Blank names/descriptions, null types, primitive roots,
   and generic root classes are rejected. No separate definition object is required.
-- The JSON service checks schemas and defaults before `initialise()`. Rejected
-  instances are disposed.
-- Generated schemas use draft 2020-12 and are cached for the registered tool.
+- JSON schemas, defaults, annotations, and value conversion are not registration
+  concerns. A codec incompatibility does not remove or dispose a registered tool.
+- Schema generation and caching belong to caller-created codec instances.
 
 Core uses VicTools to generate schemas and NetworkNT to validate them. Those
 libraries are embedded in core, not exported to plugins.
@@ -116,19 +127,21 @@ conversion inside its implementation.
 
 ## Updating older plugins
 
-Obtain discovery services with `AgentToolServices.getRegistry(editorKit)` and
-`AgentToolServices.getJsonTools(editorKit)` after the registry hook has started.
-The getters only retrieve installed services; they no longer create them. The
+Use `AgentToolServices.getRegistry(editorKit)` after the registry hook has started,
+then `listTools()` or `findTool()`. The getter never constructs a registry. The
 registry itself is the hook at `org.protege.ai.core.AgentToolRegistry`; the separate
-`AgentToolRegistryInitializer` class and old hook ID are removed. Tool callbacks
-can retrieve the same in-progress registry, but other hooks cannot assume startup
-order. The desktop JSON companion borrows the hook-owned registry; standalone
-JSON-service constructors retain their owning disposal behavior. Core registry/JSON-service constructors
-and registration now accept concrete `AgentToolPlugin` descriptors. The
-`AgentToolSource` interface and `AgentToolPluginImpl` class are removed;
-`AgentToolPlugin` is a class rather than an interface. Recompile affected callers. Use `listTools`, `findTool`,
-`findSchemas`, and `exportDefinitions`; both registry execution overloads and JSON
-service execution have been removed without a replacement invocation API.
+initializer and lazy creation are removed. Tool callbacks can retrieve the same
+in-progress registry, but other hooks cannot assume startup order.
+
+`AgentToolJsonService`, `JsonToolService`, and `getJsonTools()` are removed.
+Create a standalone `ToolJsonCodec` from declared classes and use `schemas()` for
+schema strings. Framework-specific tool catalog assembly is now the adapter's
+responsibility, not a codec or registry operation. There is no replacement
+registry-based `findSchemas()` or `exportDefinitions()` API.
+
+Registry construction/registration accepts concrete `AgentToolPlugin` descriptors.
+`AgentToolSource` and `AgentToolPluginImpl` are removed; `AgentToolPlugin` is a class.
+Recompile affected callers. Registry execution methods remain removed.
 Replace the removed `AgentToolDefinition`/`getDefinition()` API with explicit
 metadata and root-type accessors on `AgentTool`. The standard `<class>` entry in
 `plugin.xml` names an `AgentToolFactory`, with a public, cheap, no-argument constructor.

@@ -2,8 +2,9 @@
 
 Plugins contribute tools. Each ontology window has its own registry and tool
 instances. The registry provides registration, discovery, and lifecycle management;
-it no longer executes tools. The JSON service provides schemas and definition export,
-not invocation.
+it does not execute tools or depend on JSON conversion. `ToolJsonCodec` is a
+separate class in core that generates schemas and converts values from declared
+Java classes. Agents/adapters choose when to create codecs.
 
 | Module | Purpose |
 | --- | --- |
@@ -54,11 +55,11 @@ on a worker thread. See [Writing an ontology tool](docs/ontology-tools.md).
 
 `AgentToolPlugin` is the concrete descriptor for one `plugin.xml` contribution.
 The loader creates it with the owning editor kit; it loads the contributed factory
-and creates configured tool instances. The registry and JSON service accept these
-descriptors directly. There is no separate source interface or descriptor implementation class.
+and creates configured tool instances. The registry accepts these descriptors
+directly. There is no separate source interface or descriptor implementation class.
 
-Obtain the existing services on the Swing thread after the registry hook has
-started, and keep the references. Getters never create a registry; access before
+Obtain the existing registry on the Swing thread after its hook has started, and
+keep the reference. The getter never creates a registry; access before
 startup or after disposal throws an exception. Hook ordering is unspecified, so
 another hook must not assume this one has already run. Agent/UI interaction after
 window startup can use the populated registry. Tool startup callbacks may retrieve
@@ -69,39 +70,54 @@ which Protégé writes on the Swing thread.
 
 ```java
 ToolRegistry registry = AgentToolServices.getRegistry(editorKit);
-JsonToolService jsonTools = AgentToolServices.getJsonTools(editorKit);
-
 var tools = registry.listTools();
 var tool = registry.findTool("example_ontology_counts");
-var schemas = jsonTools.findSchemas("example_ontology_counts");
-String catalog = jsonTools.exportDefinitions();
 ```
-
-The catalog is a JSON array with `name`, `description`, and `inputSchema` for each
-registered tool. Each schema is a nested JSON object, not an escaped string.
-Export takes a snapshot in registration order without executing tools. Empty or
-closed registries return `[]`.
 
 The registry returns tool instances, not separate definition objects. Its list is
 an unmodifiable snapshot; the registry still owns tool initialization and disposal. Metadata
 accessors must remain stable and usable without an ontology, even after disposal.
 
-Neither `ToolRegistry` nor `JsonToolService` exposes `execute`. There is no managed
-execution path through these services. Tool implementations retain their own
-Java `execute` method; callers that own such instances are responsible for their
-execution, argument handling, errors, threading, and lifecycle coordination.
+`ToolRegistry` does not expose `execute`. Tool implementations retain their own
+Java `execute` method; callers are responsible for execution, argument handling,
+errors, threading, and lifecycle coordination.
+
+## Generate schemas and convert JSON
+
+Create a standalone codec from input and output class tokens. No tool instance,
+registry, plugin runtime, or editor kit is required:
+
+```java
+var codec = new ToolJsonCodec<>(OntologyCountsArguments.class, OntologyCountsResult.class);
+String inputSchema = codec.schemas().inputSchema();
+String outputSchema = codec.schemas().outputSchema();
+var arguments = codec.readArguments("{}");
+String resultJson = codec.writeResult(new OntologyCountsResult(98, 930));
+```
+
+The constructor generates and validates the schema/default declarations. The codec
+then applies input defaults, validates input JSON, binds Java arguments, and
+serializes/validates output values. `InvalidToolArgumentsException` exposes input
+validation details; invalid output raises an exception rather than producing success.
+
+For OWL class references, an optional third constructor argument supplies an
+`OWLDataFactory`; otherwise the codec uses OWL API's default factory. Callers own
+codec creation/caching and framework-specific catalog assembly. There is no
+registry-based JSON lookup or catalog export, and no new Maven module.
+
+Registry registration checks basic metadata and non-generic root type declarations,
+not JSON compatibility. Unsupported JSON types or annotations fail when a caller
+creates the codec; they do not prevent an otherwise valid Java tool from loading.
+Schema generation therefore no longer adds work to registry startup.
 
 ## Lifetime
 
 - `AgentToolRegistry` is itself an `OWLEditorKitHook`. Protégé constructs it,
   injects the editor kit, and calls `initialise()` during window startup. There is
   no separate initializer or lazy-creation path.
-- The registry creates its JSON companion before loading tools. It publishes
-  itself under its hook extension ID before tool callbacks; framework storage
-  later uses that same key and instance. The JSON companion borrows this registry
-  and cannot independently close it.
-- JSON schema/default validation still happens before tool initialization; the
-  converter refactor is separate from this lifecycle change.
+- The registry publishes itself under its hook extension ID before tool callbacks;
+  framework storage later uses that same key and instance. There is no JSON
+  companion or schema-validation callback.
 - The host loads each factory through its contributing bundle and passes the
   owning editor kit to `createTool`. It validates the returned tool's metadata,
   then calls `initialise()`. The factory is cached per descriptor/window; every
@@ -115,10 +131,9 @@ execution, argument handling, errors, threading, and lifecycle coordination.
 - Each window has its own tool instances. Keep window-specific state
   in instance fields rather than static fields.
 
-The iterable registry/JSON-service constructors remain available for standalone
-use and tests. A standalone JSON service owns and disposes its registry; it is not
-installed as a desktop hook. A no-argument registry instead requires hook setup
-and initialization before accepting registration.
+The iterable registry constructor remains available for standalone use and tests.
+A no-argument registry requires hook setup and initialization before accepting
+registration. A codec has no registry or tool lifecycle to initialize/dispose.
 
 Plugin changes take effect in new windows. There is no live registry refresh.
 Scheduling, timeouts, cancellation, rollback, and ontology editing are outside this registry.

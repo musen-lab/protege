@@ -95,23 +95,20 @@ public class AgentToolPluginTest {
     public static class ReentrantFactory implements AgentToolFactory<String, String> {
         static AgentToolRegistry fromFactory;
         static AgentToolRegistry fromInitialise;
-        static AgentToolJsonService companion;
 
         public AgentTool<String, String> createTool(OWLEditorKit kit) {
             fromFactory = AgentToolServices.getRegistry(kit);
-            companion = (AgentToolJsonService) AgentToolServices.getJsonTools(kit);
             return new TestTool(kit, String::trim) {
                 public void initialise() {
                     super.initialise();
                     fromInitialise = AgentToolServices.getRegistry(kit);
                     assertTrue(fromInitialise.findTool(getName()).isEmpty());
-                    assertTrue(companion.registry().findTool(getName()).isEmpty());
                 }
             };
         }
     }
 
-    public static class SchemaRejectedFactory implements AgentToolFactory<Object, String> {
+    public static class JsonUnsupportedFactory implements AgentToolFactory<Object, String> {
         static int initialized;
         static int disposed;
         public AgentTool<Object, String> createTool(OWLEditorKit kit) {
@@ -212,9 +209,6 @@ public class AgentToolPluginTest {
             assertSame(secondKit, secondTool.kit);
             assertTrue(firstTool.initialized);
             assertTrue(secondTool.initialized);
-            var jsonTools = (AgentToolJsonService) AgentToolServices.getJsonTools(firstKit);
-            assertSame(first, jsonTools.registry());
-            jsonTools.dispose(); // A borrowed JSON companion does not close its registry hook.
             assertFalse(first.listTools().isEmpty());
             verify(firstKit, times(2)).put(eq(AgentToolRegistry.ID), same(first));
             firstKit.dispose();
@@ -225,7 +219,6 @@ public class AgentToolPluginTest {
             secondKit.dispose();
             assertTrue(second.listTools().isEmpty());
             assertEquals(1, secondTool.disposed);
-            assertEquals("[]", jsonTools.exportDefinitions());
             first.dispose();
             second.dispose();
             assertEquals(1, firstTool.disposed);
@@ -240,20 +233,17 @@ public class AgentToolPluginTest {
         var extension = TestPluginRuntime.extension("test.eager", TestFactory.class.getName());
         try (var runtime = new TestPluginRuntime(extension)) {
             assertThrows(IllegalStateException.class, () -> AgentToolServices.getRegistry(kit));
-            assertThrows(IllegalStateException.class, () -> AgentToolServices.getJsonTools(kit));
             verify(kit, never()).put(any(), any());
             assertEquals(0, TestFactory.constructed);
             var registry = startRegistry(kit);
             assertEquals(1, TestFactory.constructed);
             assertEquals(1, registry.listTools().size()); // Loaded without any agent/getter interaction.
             var tool = (TestTool) registry.findTool("test_tool").orElseThrow();
-            assertTrue(AgentToolServices.getJsonTools(kit).findSchemas("test_tool").isPresent());
             registry.initialise();
             assertEquals(1, TestFactory.constructed);
             assertSame(tool, registry.findTool("test_tool").orElseThrow());
             registry.dispose();
             assertThrows(IllegalStateException.class, () -> AgentToolServices.getRegistry(kit));
-            assertThrows(IllegalStateException.class, () -> AgentToolServices.getJsonTools(kit));
             assertEquals(1, TestFactory.constructed);
             kit.dispose();
             assertEquals(1, tool.disposed);
@@ -261,34 +251,33 @@ public class AgentToolPluginTest {
     }
 
     @Test
-    public void toolStartupCallbacksFindTheSamePublishedRegistryAndCompanion() throws Exception {
+    public void toolStartupCallbacksFindTheSamePublishedRegistry() throws Exception {
         var kit = editorKit();
         var extension = TestPluginRuntime.extension("test.reentrant", ReentrantFactory.class.getName());
         try (var runtime = new TestPluginRuntime(extension)) {
             var registry = startRegistry(kit);
             assertSame(registry, ReentrantFactory.fromFactory);
             assertSame(registry, ReentrantFactory.fromInitialise);
-            assertSame(registry, ReentrantFactory.companion.registry());
-            assertSame(ReentrantFactory.companion, AgentToolServices.getJsonTools(kit));
             assertEquals(1, registry.listTools().size());
             kit.dispose();
         }
     }
 
     @Test
-    public void hookValidatesJsonSchemasBeforeToolInitialization() throws Exception {
-        SchemaRejectedFactory.initialized = 0;
-        SchemaRejectedFactory.disposed = 0;
+    public void hookLoadsToolsWithoutRequiringJsonCompatibility() throws Exception {
+        JsonUnsupportedFactory.initialized = 0;
+        JsonUnsupportedFactory.disposed = 0;
         var kit = editorKit();
-        var extension = TestPluginRuntime.extension("test.schema", SchemaRejectedFactory.class.getName());
+        var extension = TestPluginRuntime.extension("test.schema", JsonUnsupportedFactory.class.getName());
         try (var runtime = new TestPluginRuntime(extension)) {
             var registry = startRegistry(kit);
-            assertTrue(registry.listTools().isEmpty());
-            assertTrue(AgentToolServices.getJsonTools(kit).findSchemas("invalid_schema").isEmpty());
-            assertEquals(0, SchemaRejectedFactory.initialized);
-            assertEquals(1, SchemaRejectedFactory.disposed);
+            assertEquals(1, registry.listTools().size());
+            assertEquals(1, JsonUnsupportedFactory.initialized);
+            assertEquals(0, JsonUnsupportedFactory.disposed);
+            assertThrows(IllegalArgumentException.class, () -> new ToolJsonCodec<>(Object.class, String.class));
+            assertTrue(registry.findTool("invalid_schema").isPresent());
             kit.dispose();
-            assertEquals(1, SchemaRejectedFactory.disposed);
+            assertEquals(1, JsonUnsupportedFactory.disposed);
         }
     }
 
@@ -323,7 +312,7 @@ public class AgentToolPluginTest {
             assertTrue(instance.initialized);
             assertSame(registry, kit.get(hook.getUniqueIdentifier()));
             verify(kit, times(2)).put(eq(AgentToolRegistry.ID), same(registry));
-            verify(kit, times(2)).put(any(), any()); // No second alias or independently owned JSON service.
+            verify(kit, times(2)).put(any(), any()); // Only one registry entry, with no second alias.
             kit.dispose();
             assertEquals(1, instance.disposed);
         }
@@ -332,19 +321,19 @@ public class AgentToolPluginTest {
     @Test
     public void failedHookSetupDoesNotExposeOrRecreateARegistry() throws Exception {
         var kit = editorKit();
-        when(kit.getOWLModelManager().getOWLDataFactory()).thenReturn(null);
+        doThrow(new IllegalStateException("Cannot publish registry")).when(kit).put(eq(AgentToolRegistry.ID), any());
         var extension = TestPluginRuntime.extension(AgentToolRegistry.ID, AgentToolRegistry.class.getName());
         try (var runtime = new TestPluginRuntime()) {
             var registry = (AgentToolRegistry) new EditorKitHookPluginImpl(extension, kit).newInstance();
-            assertThrows(NullPointerException.class, registry::initialise);
+            assertThrows(IllegalStateException.class, registry::initialise);
             assertThrows(IllegalStateException.class, registry::initialise);
             assertThrows(IllegalStateException.class, () -> AgentToolServices.getRegistry(kit));
-            verify(kit, never()).put(any(), any());
+            verify(kit, times(1)).put(eq(AgentToolRegistry.ID), same(registry));
         }
     }
 
     @Test
-    public void noArgumentHookCannotRegisterBeforeContextAndJsonSetup() {
+    public void noArgumentHookCannotRegisterBeforeContextSetup() {
         var registry = new AgentToolRegistry();
         assertThrows(NullPointerException.class, registry::initialise);
         assertThrows(IllegalStateException.class, () -> registry.register(null));

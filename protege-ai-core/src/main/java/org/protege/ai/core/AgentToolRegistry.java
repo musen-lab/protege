@@ -15,7 +15,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.Consumer;
 
 /** Loads tools eagerly as an editor-kit hook and owns their per-window lifecycle. */
 public final class AgentToolRegistry extends OWLEditorKitHook implements ToolRegistry {
@@ -27,27 +26,17 @@ public final class AgentToolRegistry extends OWLEditorKitHook implements ToolReg
 
     private final Map<String, Entry> tools = new LinkedHashMap<>();
     private final Map<String, String> claimedNames = new LinkedHashMap<>();
-    private final Consumer<AgentTool<?, ?>> checkContract;
     private final boolean hookManaged;
-    private AgentToolJsonService jsonService;
     private boolean hookInitializationStarted;
     private boolean disposed;
 
     /** Used by Protégé; plugin loading starts in initialise(), after editor-kit setup. */
     public AgentToolRegistry() {
         hookManaged = true;
-        checkContract = tool -> jsonService().prepare(tool);
     }
 
-    /** Creates a standalone registry, without desktop hook setup or JSON validation. */
+    /** Creates a standalone registry, without desktop hook setup. */
     public AgentToolRegistry(Iterable<? extends AgentToolPlugin<?, ?>> plugins) {
-        this(plugins, tool -> {});
-    }
-
-    // Desktop wiring checks JSON contracts without making the registry depend on a format.
-    AgentToolRegistry(Iterable<? extends AgentToolPlugin<?, ?>> plugins,
-                      Consumer<AgentTool<?, ?>> checkContract) {
-        this.checkContract = Objects.requireNonNull(checkContract);
         hookManaged = false;
         plugins.forEach(this::register);
     }
@@ -70,7 +59,6 @@ public final class AgentToolRegistry extends OWLEditorKitHook implements ToolReg
         }
         hookInitializationStarted = true;
         try {
-            jsonService = new AgentToolJsonService(this, editorKit.getOWLModelManager().getOWLDataFactory());
             // Publish before tool callbacks. Initializers later stores this same object under this same ID.
             editorKit.put(ID, this);
             new AgentToolPluginLoader(editorKit).getPlugins().stream()
@@ -82,24 +70,18 @@ public final class AgentToolRegistry extends OWLEditorKitHook implements ToolReg
         }
     }
 
-    synchronized AgentToolJsonService jsonService() {
+    synchronized void requireAvailable() {
         if (disposed) {
             throw new IllegalStateException("Tool registry is closed");
         }
-        if (jsonService == null) {
-            throw new IllegalStateException("The agent tool registry hook has not initialized its JSON service");
+        if (hookManaged && !hookInitializationStarted) {
+            throw new IllegalStateException("The agent tool registry hook has not initialized");
         }
-        return jsonService;
     }
 
     /** Constructs tools to read metadata; rejects invalid or duplicate tools before initialization. */
     public synchronized boolean register(AgentToolPlugin<?, ?> plugin) {
-        if (disposed) {
-            throw new IllegalStateException("Tool registry is closed");
-        }
-        if (hookManaged && jsonService == null) {
-            throw new IllegalStateException("The agent tool registry hook must initialize before registration");
-        }
+        requireAvailable();
         AgentTool<?, ?> tool = null;
         String sourceId = "<unknown>";
         try {
@@ -115,7 +97,6 @@ public final class AgentToolRegistry extends OWLEditorKitHook implements ToolReg
             requireText(tool.getDescription(), "Tool description");
             requireRootType(tool.getInputType(), "input");
             requireRootType(tool.getOutputType(), "output");
-            checkContract.accept(tool);
             tool.initialise();
             tools.put(name, new Entry(sourceId, tool));
             return true;

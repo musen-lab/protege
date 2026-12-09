@@ -26,6 +26,7 @@ import java.math.BigInteger;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Objects;
 import java.util.Set;
 
 /** Generates schemas only for types and annotations with a defined JSON representation. */
@@ -121,6 +122,10 @@ final class ToolSchemaGenerator {
     }
 
     String generate(Class<?> type) {
+        Objects.requireNonNull(type, "Schema type must not be null");
+        if (type.getTypeParameters().length != 0) {
+            throw unsupported("generic root " + type.getName() + "; use a concrete wrapper class");
+        }
         if (type.isPrimitive()) {
             throw unsupported("primitive root " + type.getName() + "; use its wrapper class");
         }

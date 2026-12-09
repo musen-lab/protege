@@ -4,8 +4,8 @@ import org.protege.ai.api.ToolFailure.Detail;
 
 import java.util.List;
 
-/** Input preparation failed before invoking the tool. */
-final class InvalidToolArgumentsException extends Exception {
+/** JSON input could not be converted to the codec's declared Java input type. */
+public final class InvalidToolArgumentsException extends Exception {
     private final List<Detail> details;
 
     InvalidToolArgumentsException(String message) {
@@ -17,7 +17,8 @@ final class InvalidToolArgumentsException extends Exception {
         this.details = List.copyOf(details);
     }
 
-    List<Detail> details() {
+    /** Returns immutable field-validation details, when available. */
+    public List<Detail> details() {
         return details;
     }
 }

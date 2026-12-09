@@ -1,6 +1,5 @@
 package org.protege.ai.core;
 
-import org.protege.ai.api.JsonToolService;
 import org.protege.editor.owl.OWLEditorKit;
 
 import java.util.Objects;
@@ -22,12 +21,8 @@ public final class AgentToolServices {
             throw new IllegalStateException("The agent tool registry is not initialized for this window; "
                     + "access it after the registry hook has started");
         }
-        registry.jsonService(); // Reject an uninitialized or closed hook rather than creating a replacement.
+        registry.requireAvailable();
         return registry;
     }
 
-    /** Retrieves the JSON companion of the existing registry, without creating services. */
-    public static JsonToolService getJsonTools(OWLEditorKit editorKit) {
-        return getRegistry(editorKit).jsonService();
-    }
 }

@@ -86,17 +86,21 @@ Keep the terminal open while Protégé runs. Startup messages appear there.
 ## Discover the tools
 
 After the ontology window's registry hook has initialized, obtain the existing
-services on the Swing thread. These getters do not create a registry:
+registry on the Swing thread. This getter does not create a registry:
 
 ```java
 ToolRegistry registry = AgentToolServices.getRegistry(editorKit);
-JsonToolService jsonTools = AgentToolServices.getJsonTools(editorKit);
 var tools = registry.listTools();
-String catalog = jsonTools.exportDefinitions();
+
+// Separately, when an agent adapter needs JSON schemas:
+var codec = new ToolJsonCodec<>(OntologyCountsArguments.class, OntologyCountsResult.class);
+String inputSchema = codec.schemas().inputSchema();
+String outputSchema = codec.schemas().outputSchema();
 ```
 
-The registry and JSON service no longer expose execution methods. The example
-execution menu has been removed. Tool implementations retain their Java `execute`
+The registry has no JSON-service dependency or execution method. The codec needs
+only Java classes, not loaded tools; catalog assembly belongs to the agent adapter.
+The example execution menu has been removed. Tool implementations retain their Java `execute`
 methods; the automated tests call owned tool instances directly. Neither tool
 changes the ontology. See the [registry guide](../protege-ai-core/README.md) for
 current discovery and lifecycle behavior.
@@ -115,7 +119,8 @@ Each tool supplies its own name, description, input class, and output class thro
 explicit accessors. The factory has a public no-argument constructor; the tool may
 require dependencies in its constructor. `OntologyCountsToolFactory` supplies a live
 active-ontology lookup, stored in a final field. Neither tool needs a setup method.
-Core generates schemas from ordinary Java argument and result types.
+Callers can create core's standalone `ToolJsonCodec` from ordinary Java input/output
+classes. JSON support is checked when creating the codec, not during registration.
 See [input and result rules](../protege-ai-core/docs/tool-contract.md) for supported
 types, defaults, and nulls.
 

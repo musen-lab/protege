@@ -163,14 +163,14 @@ public class AgentToolRegistryTest {
     }
 
     @Test
-    public void invalidSchemaIsDisposedBeforeInitialization() {
-        var tool = new TrackingTool();
-        var registry = new AgentToolRegistry(List.of(), ignored -> { throw new IllegalArgumentException("Invalid schema"); });
-        assertFalse(registry.register(source("invalid.schema", tool)));
-        assertEquals(0, tool.initialized);
-        assertEquals(1, tool.disposed);
+    public void registryDoesNotRequireJsonSupportedTypes() {
+        var tool = new ToolStub<>("java_only", "Java object input", Object.class, String.class, args -> "ok");
+        var registry = new AgentToolRegistry(List.of());
+        assertTrue(registry.register(source("java.only", tool)));
+        assertSame(tool, registry.findTool("java_only").orElseThrow());
+        assertThrows(IllegalArgumentException.class, () -> new ToolJsonCodec<>(Object.class, String.class));
+        assertSame(tool, registry.findTool("java_only").orElseThrow());
         registry.dispose();
-        assertEquals(1, tool.disposed);
     }
 
     @Test

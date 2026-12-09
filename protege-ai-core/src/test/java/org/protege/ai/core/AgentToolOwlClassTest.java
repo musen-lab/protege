@@ -4,14 +4,15 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.OptBoolean;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.Test;
-import org.protege.ai.api.AgentTool;
-import org.protege.ai.core.plugin.AgentToolPlugin;
+import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLClass;
+import org.semanticweb.owlapi.model.OWLDataFactory;
 
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.*;
+import static org.mockito.Mockito.*;
 
 public class AgentToolOwlClassTest {
     public record Arguments(OWLClass owlClass) {}
@@ -22,49 +23,51 @@ public class AgentToolOwlClassTest {
 
     @Test
     public void classSchemasDescribeAbsoluteIriStrings() throws Exception {
-        var jsonTools = new AgentToolJsonService(List.of(
-                new AgentToolPlugin<Arguments, Result>(TestPluginRuntime.extension("test.owlClass", "unused"), null) {
-            public AgentTool<Arguments, Result> newInstance() {
-                return new ToolStub<>("test", "Class schemas", Arguments.class, Result.class,
-                        args -> { throw new AssertionError("Discovery must not execute tools"); });
-            }
-        }));
-        try {
-            var schemas = jsonTools.findSchemas("test").orElseThrow();
-            for (String schema : List.of(schemas.inputSchema(), schemas.outputSchema())) {
-                var property = new ObjectMapper().readTree(schema).at("/properties/owlClass");
-                assertEquals("string", property.path("type").asText());
-                assertEquals("iri", property.path("format").asText());
-                assertEquals("^[A-Za-z][A-Za-z0-9+.-]*:", property.path("pattern").asText());
-                assertFalse(property.has("properties"));
-            }
-        } finally {
-            jsonTools.dispose();
+        var schemas = new ToolJsonCodec<>(Arguments.class, Result.class).schemas();
+        for (String schema : List.of(schemas.inputSchema(), schemas.outputSchema())) {
+            var property = new ObjectMapper().readTree(schema).at("/properties/owlClass");
+            assertEquals("string", property.path("type").asText());
+            assertEquals("iri", property.path("format").asText());
+            assertEquals("^[A-Za-z][A-Za-z0-9+.-]*:", property.path("pattern").asText());
+            assertFalse(property.has("properties"));
         }
     }
 
     @Test
-    public void rejectsInvalidClassDefaultsBeforeInitialization() {
-        assertRejectedDefault(BadDefault.class);
-        assertRejectedDefault(BadListDefault.class);
-        assertRejectedDefault(BadSchemeDefault.class);
+    public void rejectsInvalidClassDefaultsWhenCreatingCodec() {
+        for (Class<?> input : List.of(BadDefault.class, BadListDefault.class, BadSchemeDefault.class)) {
+            assertThrows(IllegalArgumentException.class, () -> new ToolJsonCodec<>(input, String.class));
+        }
     }
 
-    private <I> void assertRejectedDefault(Class<I> input) {
-        var constructed = new AtomicInteger();
-        var jsonTools = new AgentToolJsonService(List.of());
-        try {
-            assertFalse(jsonTools.registry().register(
-                    new AgentToolPlugin<I, String>(TestPluginRuntime.extension("test.badClassDefault", "unused"), null) {
-                public AgentTool<I, String> newInstance() {
-                    constructed.incrementAndGet();
-                    return new ToolStub<>("test", "Bad default", input, String.class, value -> "unused");
-                }
-            }));
-            assertEquals(1, constructed.get());
-            assertTrue(jsonTools.findSchemas("test").isEmpty());
-        } finally {
-            jsonTools.dispose();
+    @Test
+    public void usesCallerSuppliedDataFactoryWithoutAnEditorKit() throws Exception {
+        var factory = mock(OWLDataFactory.class);
+        var iri = IRI.create("https://example.org/Pizza");
+        var owlClass = OWLManager.getOWLDataFactory().getOWLClass(iri);
+        when(factory.getOWLClass(iri)).thenReturn(owlClass);
+        var codec = new ToolJsonCodec<>(Arguments.class, Result.class, factory);
+        var arguments = codec.readArguments("{\"owlClass\":\"https://example.org/Pizza\"}");
+        assertSame(owlClass, arguments.owlClass());
+        verify(factory).getOWLClass(iri);
+        var mapper = new ObjectMapper();
+        assertEquals(mapper.readTree("{\"owlClass\":\"https://example.org/Pizza\",\"classes\":[\"https://example.org/Pizza\"]}"),
+                mapper.readTree(codec.writeResult(new Result(owlClass, List.of(owlClass)))));
+    }
+
+    @Test
+    public void validatesRootClassReferencesInBothDirections() throws Exception {
+        var codec = new ToolJsonCodec<>(OWLClass.class, OWLClass.class);
+        var mapper = new ObjectMapper();
+        for (String iri : List.of("https://example.org/Pizza", "https://例え.jp/ピザ", "urn:example:Pizza", "pizza:Pizza")) {
+            var value = codec.readArguments(mapper.writeValueAsString(iri));
+            assertEquals(iri, value.getIRI().toString());
+            assertEquals(iri, mapper.readTree(codec.writeResult(value)).asText());
+        }
+        for (String iri : List.of("Pizza", "https://example.org/a b", "https://example.org/%ZZ", "1:")) {
+            assertThrows(InvalidToolArgumentsException.class, () -> codec.readArguments(mapper.writeValueAsString(iri)));
+            var invalid = OWLManager.getOWLDataFactory().getOWLClass(IRI.create(iri));
+            assertThrows(IllegalArgumentException.class, () -> codec.writeResult(invalid));
         }
     }
 }
