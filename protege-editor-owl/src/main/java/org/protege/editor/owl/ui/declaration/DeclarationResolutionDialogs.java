@@ -92,6 +92,11 @@ final class DeclarationResolutionDialogs implements DeclarationResolutionActions
     }
 
     @Override
+    public void showInformation(String message) {
+        JOptionPane.showMessageDialog(parent, message, DeclarationCheckReportPanel.TITLE, JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    @Override
     public void showError(String message) {
         JOptionPane.showMessageDialog(parent, message, DeclarationCheckReportPanel.TITLE, JOptionPane.ERROR_MESSAGE);
     }

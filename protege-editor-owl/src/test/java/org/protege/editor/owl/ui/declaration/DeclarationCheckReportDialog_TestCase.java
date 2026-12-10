@@ -157,11 +157,18 @@ public class DeclarationCheckReportDialog_TestCase {
 
     private void assertSelectionAfterAbandoningResolution(String action, String dismiss) throws Exception {
         OWLOntology root = prepareRealRepairReport();
-        CountDownLatch dismissed = new CountDownLatch(dismiss.equals("Skip") ? 2 : 1);
+        CountDownLatch dismissed = new CountDownLatch(dismiss.equals("Skip") ? 3 : 1);
         Timer dismissDialogs = new Timer(25, event -> {
             for (Window child : dialog.getOwnedWindows()) {
                 if (child.isShowing()) {
                     JButton button = findButton(child, dismiss);
+                    if (dismiss.equals("Skip") && dismissed.getCount() == 1 && child instanceof JDialog) {
+                        JOptionPane information = findOptionPane(child);
+                        assertNotNull(information);
+                        assertEquals(JOptionPane.INFORMATION_MESSAGE, information.getMessageType());
+                        assertEquals("All selected issues were skipped. No changes were made.", information.getMessage());
+                        button = findButton(child, "OK");
+                    }
                     if (button != null) {
                         button.doClick();
                         dismissed.countDown();
@@ -403,6 +410,21 @@ public class DeclarationCheckReportDialog_TestCase {
             }
             if (component instanceof Container) {
                 JTable found = findTable((Container) component);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static JOptionPane findOptionPane(Component component) {
+        if (component instanceof JOptionPane) {
+            return (JOptionPane) component;
+        }
+        if (component instanceof Container) {
+            for (Component child : ((Container) component).getComponents()) {
+                JOptionPane found = findOptionPane(child);
                 if (found != null) {
                     return found;
                 }

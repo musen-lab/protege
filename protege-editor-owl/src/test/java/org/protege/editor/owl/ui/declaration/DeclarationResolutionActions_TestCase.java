@@ -322,6 +322,7 @@ public class DeclarationResolutionActions_TestCase {
                 .anyMatch(finding -> finding.getEntity().equals(missing)));
         assertEquals(1, refreshes.get());
         assertTrue(prompts.errors.toString(), prompts.errors.isEmpty());
+        assertTrue(prompts.informationMessages.isEmpty());
     }
 
     @Test
@@ -338,6 +339,7 @@ public class DeclarationResolutionActions_TestCase {
         assertTrue(DeclarationChecker.forcingAllChecks().check(root).getMisplaced().getFindings().stream()
                 .anyMatch(finding -> finding.getEntity().equals(misplaced)));
         assertTrue(prompts.errors.toString(), prompts.errors.isEmpty());
+        assertTrue(prompts.informationMessages.isEmpty());
     }
 
     @Test
@@ -391,13 +393,15 @@ public class DeclarationResolutionActions_TestCase {
     }
 
     @Test
-    public void shouldDoNothingAndKeepTheReportWhenEverySelectedFindingIsSkipped() throws Exception {
+    public void shouldNotifyAndKeepTheReportWhenEverySelectedFindingIsSkipped() throws Exception {
         prompts.skipped.add(missing);
         prompts.skipped.add(misplaced);
         selectRows(0, 1);
         click("Manually fix…");
         assertEquals(1, prompts.choices);
         assertEquals(1, prompts.misplacedChoices);
+        assertEquals(Collections.singletonList("All selected issues were skipped. No changes were made."),
+                prompts.informationMessages);
         assertNull(prompts.preview);
         assertTrue(batches.isEmpty());
         assertEquals(0, refreshes.get());
@@ -407,6 +411,39 @@ public class DeclarationResolutionActions_TestCase {
             assertEquals(2, table.getSelectedRowCount());
             assertTrue(button("Manually fix…").isEnabled());
         });
+    }
+
+    @Test
+    public void shouldNotifyWhenTheOnlySelectedMissingOrMisplacedFindingIsSkipped() throws Exception {
+        prompts.skipped.add(missing);
+        prompts.skipped.add(misplaced);
+        for (int modelIndex = 0; modelIndex < 2; modelIndex++) {
+            selectRows(modelIndex);
+            click("Manually fix…");
+            assertEquals(modelIndex + 1, prompts.informationMessages.size());
+            assertEquals("All selected issues were skipped. No changes were made.",
+                    prompts.informationMessages.get(modelIndex));
+        }
+        assertNull(prompts.preview);
+        assertTrue(batches.isEmpty());
+        assertEquals(0, refreshes.get());
+        assertTrue(prompts.errors.isEmpty());
+        verify(model, never()).applyChanges(anyList());
+    }
+
+    @Test
+    public void shouldNotReportAllSkippedWhenTheLastDestinationDialogIsCancelled() throws Exception {
+        prompts.skipped.add(missing);
+        prompts.cancelOnMisplacedChoice = 1;
+        resolveAll();
+        assertEquals(1, prompts.choices);
+        assertEquals(1, prompts.misplacedChoices);
+        assertTrue(prompts.informationMessages.isEmpty());
+        assertTrue(prompts.errors.isEmpty());
+        assertNull(prompts.preview);
+        assertTrue(batches.isEmpty());
+        assertEquals(0, refreshes.get());
+        verify(model, never()).applyChanges(anyList());
     }
 
     @Test
@@ -1112,6 +1149,7 @@ public class DeclarationResolutionActions_TestCase {
         Runnable duringConfirmation = () -> { };
         DeclarationResolutionPlanner.Plan preview;
         final List<String> errors = new ArrayList<>();
+        final List<String> informationMessages = new ArrayList<>();
 
         @Override
         public DestinationChoice chooseMissingTarget(OWLEntity entity, List<OWLOntology> ontologies,
@@ -1153,6 +1191,12 @@ public class DeclarationResolutionActions_TestCase {
             preview = plan;
             duringConfirmation.run();
             return approve;
+        }
+
+        @Override
+        public void showInformation(String message) {
+            assertTrue(SwingUtilities.isEventDispatchThread());
+            informationMessages.add(message);
         }
 
         @Override

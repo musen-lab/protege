@@ -66,6 +66,7 @@ final class DeclarationResolutionActions {
         DestinationChoice chooseMisplacedTarget(OWLEntity entity, List<OWLOntology> ontologies,
                                                  Optional<OWLOntologyID> suggested, int index, int total);
         boolean confirm(DeclarationResolutionPlanner.Plan plan);
+        void showInformation(String message);
         void showError(String message);
     }
 
@@ -270,6 +271,8 @@ final class DeclarationResolutionActions {
         }
         if (!chosenMissing.isEmpty() || !chosenMisplaced.isEmpty()) {
             preparePlan(chosenMissing, chosenMisplaced, editable, targets, expected);
+        } else {
+            interaction.showInformation("All selected issues were skipped. No changes were made.");
         }
     }
 
