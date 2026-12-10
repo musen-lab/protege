@@ -23,6 +23,7 @@ public abstract class MissingDeclarationFinding {
     /** How a missing declaration's suggested destination was selected. */
     public enum PlacementMethod {
         IMPORT_CLOSURE("Import closure"),
+        OWNERSHIP_RULE("Ownership rules"),
         CURRENT_ONTOLOGY_DEFAULT("Current ontology (default)");
 
         private final String label;

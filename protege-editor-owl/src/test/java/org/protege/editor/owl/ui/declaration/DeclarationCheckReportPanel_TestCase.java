@@ -153,6 +153,24 @@ public class DeclarationCheckReportPanel_TestCase {
     }
 
     @Test
+    public void shouldDescribeAnOwnershipBasedSuggestionWithoutCallingItTheCurrentOntologyDefault() throws Exception {
+        OWLClass entity = OWLManager.getOWLDataFactory().getOWLClass(IRI.create("http://example.org/owner#X"));
+        MissingDeclarationFinding finding = MissingDeclarationFinding.create(entity, Collections.emptyList(),
+                Optional.of(id("http://example.org/owner")),
+                Optional.of(MissingDeclarationFinding.PlacementMethod.OWNERSHIP_RULE));
+        SwingUtilities.invokeAndWait(() -> {
+            DeclarationCheckReportPanel panel = new DeclarationCheckReportPanel(new DefaultListCellRenderer(),
+                    rows(Collections.singletonList(finding)));
+            JTable table = findAll(panel, JTable.class).get(0);
+            table.setRowSelectionInterval(0, 0);
+            String text = findAll(panel, JTextPane.class).get(0).getText();
+            assertTrue(text, text.contains("Ownership rules"));
+            assertFalse(text, text.contains("current ontology"));
+            assertFalse(((DeclarationCheckTableModel) table.getModel()).row(0).defaultDestination);
+        });
+    }
+
+    @Test
     public void shouldPresentTheCheckedPlacementForAHeaderOnlyAnnotationProperty() throws Exception {
         OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
         OWLDataFactory df = manager.getOWLDataFactory();

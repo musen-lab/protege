@@ -656,6 +656,46 @@ public class DeclarationResolutionActions_TestCase {
     }
 
     @Test
+    public void shouldApplyAnOwnershipBasedMissingSuggestionWithoutProducingAMisplacedFinding() throws Exception {
+        OWLClass shared = factory.getOWLClass(IRI.create("http://example.org/owner#Shared"));
+        for (String name : new String[]{"left", "right"}) {
+            OWLOntology member = ontologies.createOntology(IRI.create("http://example.org/" + name));
+            ontologies.applyChange(new AddImport(root,
+                    factory.getOWLImportsDeclaration(member.getOntologyID().getOntologyIRI().get())));
+            ontologies.addAxiom(member, factory.getOWLSubClassOfAxiom(shared, factory.getOWLThing()));
+        }
+        click("Rerun check");
+        SwingUtilities.invokeAndWait(() -> {
+            DeclarationCheckTableModel report = (DeclarationCheckTableModel) table.getModel();
+            for (int i = 0; i < report.getRowCount(); i++) {
+                if (report.row(i).entity.equals(shared)) {
+                    assertEquals(Optional.of(owner.getOntologyID()), report.row(i).destination);
+                    table.setRowSelectionInterval(table.convertRowIndexToView(i), table.convertRowIndexToView(i));
+                }
+            }
+            assertEquals(1, table.getSelectedRowCount());
+        });
+        click("Apply suggested fixes…");
+        assertEquals(0, prompts.choices);
+        assertEquals(0, prompts.misplacedChoices);
+        assertEquals(Collections.singletonMap(shared, owner), prompts.preview.getDestinations());
+        assertEquals(1, batches.size());
+        assertEquals(1, batches.get(0).size());
+        assertTrue(owner.containsAxiom(factory.getOWLDeclarationAxiom(shared)));
+        assertTrue(root.getDeclarationAxioms(shared).isEmpty());
+        DeclarationReport after = DeclarationChecker.forcingAllChecks().check(root);
+        assertFalse(after.getMissing().getFindings().stream().anyMatch(finding -> finding.getEntity().equals(shared)));
+        assertFalse(after.getMisplaced().getFindings().stream().anyMatch(finding -> finding.getEntity().equals(shared)));
+        SwingUtilities.invokeAndWait(() -> {
+            DeclarationCheckTableModel report = (DeclarationCheckTableModel) table.getModel();
+            for (int i = 0; i < report.getRowCount(); i++) {
+                assertNotEquals(shared, report.row(i).entity);
+            }
+        });
+        assertTrue(prompts.errors.toString(), prompts.errors.isEmpty());
+    }
+
+    @Test
     public void shouldAcceptOnlyTheSelectedMisplacedSuggestionWithoutDestinationPrompts() throws Exception {
         selectRows(1);
         prompts.duringConfirmation = () -> assertTrue(batches.isEmpty());

@@ -59,7 +59,7 @@ public class DeclarationChecker {
     @Nonnull
     public static DeclarationChecker forcingAllChecks() {
         return new DeclarationChecker(
-                new MissingDeclarationChecker(),
+                new MissingDeclarationChecker(OwnershipRules::registered),
                 new MisplacedDeclarationChecker(OwnershipRules::registered),
                 () -> true);
     }
