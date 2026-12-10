@@ -122,10 +122,13 @@ public final class DeclarationCheckReportPanel extends JPanel {
                 if (column == DeclarationCheckTableModel.ENTITY) {
                     return "Sort by full entity IRI, then entity type (not by displayed label).";
                 }
+                if (column == DeclarationCheckTableModel.ENTITY_TYPE) {
+                    return "Sort by entity type, then full entity IRI.";
+                }
                 return column == DeclarationCheckTableModel.ACTION ? "Sort Add or Move suggestions." : null;
             }
         });
-        int[] widths = {95, 220, 65, 400};
+        int[] widths = {95, 220, 120, 65, 400};
         for (int i = 0; i < widths.length; i++) {
             table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         }
@@ -225,7 +228,7 @@ public final class DeclarationCheckReportPanel extends JPanel {
 
     @Override
     public Dimension getPreferredSize() {
-        return new Dimension(Math.max(800, super.getPreferredSize().width), 500);
+        return new Dimension(Math.max(875, super.getPreferredSize().width), 500);
     }
 
     public static void showDialog(@Nonnull OWLEditorKit owlEditorKit,

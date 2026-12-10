@@ -29,6 +29,8 @@ public class DeclarationCheckTableModel_TestCase {
                 Collections.singletonList(misplaced("urn:move", a)));
         assertEquals("Missing", model.getValueAt(0, ISSUE));
         assertEquals(factory.getOWLClass(IRI.create("urn:z")), model.getValueAt(0, ENTITY));
+        assertEquals("Class", model.getValueAt(0, ENTITY_TYPE));
+        assertEquals(String.class, model.getColumnClass(ENTITY_TYPE));
         assertEquals("Add", model.getValueAt(0, ACTION));
         assertEquals("urn:a", model.getValueAt(0, DESTINATION));
         SwingUtilities.invokeAndWait(() -> {
@@ -97,6 +99,40 @@ public class DeclarationCheckTableModel_TestCase {
     }
 
     @Test
+    public void shouldSortEveryEntityTypeInBothDirectionsWithStableEntityTies() throws Exception {
+        IRI shared = IRI.create("urn:a");
+        List<OWLEntity> entities = Arrays.asList(factory.getOWLNamedIndividual(shared),
+                factory.getOWLClass(IRI.create("urn:z")), factory.getOWLObjectProperty(IRI.create("urn:c")),
+                factory.getOWLAnnotationProperty(IRI.create("urn:b")), factory.getOWLDataProperty(IRI.create("urn:d")),
+                factory.getOWLDatatype(IRI.create("urn:e")), factory.getOWLClass(shared), factory.getOWLClass(shared));
+        List<MissingDeclarationFinding> findings = entities.stream()
+                .map(entity -> MissingDeclarationFinding.create(entity, Collections.emptyList(), Optional.of(a)))
+                .collect(Collectors.toList());
+        DeclarationCheckTableModel model = model(findings, Collections.emptyList());
+        for (int i = 0; i < entities.size(); i++) {
+            assertEquals(entities.get(i).getEntityType().getPrintName(), model.getValueAt(i, ENTITY_TYPE));
+        }
+        SwingUtilities.invokeAndWait(() -> {
+            JTable table = table(model);
+            assertTrue(((DeclarationCheckTableModel.Sorter) table.getRowSorter()).isSortable(ENTITY_TYPE));
+            table.getRowSorter().toggleSortOrder(ENTITY_TYPE);
+            assertEquals(SortOrder.ASCENDING, table.getRowSorter().getSortKeys().get(0).getSortOrder());
+            assertEquals(Arrays.asList("AnnotationProperty", "Class", "Class", "Class", "DataProperty",
+                    "Datatype", "NamedIndividual", "ObjectProperty"), types(table));
+            assertEquals(Arrays.asList("urn:b", "urn:a", "urn:a", "urn:z", "urn:d", "urn:e", "urn:a", "urn:c"), iris(table));
+            assertEquals(6, row(table, 1).ordinal);
+            assertEquals(7, row(table, 2).ordinal);
+            table.getRowSorter().toggleSortOrder(ENTITY_TYPE);
+            assertEquals(SortOrder.DESCENDING, table.getRowSorter().getSortKeys().get(0).getSortOrder());
+            assertEquals(Arrays.asList("ObjectProperty", "NamedIndividual", "Datatype", "DataProperty",
+                    "Class", "Class", "Class", "AnnotationProperty"), types(table));
+            assertEquals(Arrays.asList("urn:c", "urn:a", "urn:e", "urn:d", "urn:a", "urn:a", "urn:z", "urn:b"), iris(table));
+            assertEquals(6, row(table, 4).ordinal);
+            assertEquals(7, row(table, 5).ordinal);
+        });
+    }
+
+    @Test
     public void shouldSortActionPrimarilyWithDeterministicDestinationAndEntityTies() throws Exception {
         DeclarationCheckTableModel model = model(Arrays.asList(missing("urn:z", a), missing("urn:a", b), missing("urn:none", null)),
                 Arrays.asList(misplaced("urn:move-b", b), misplaced("urn:move-a", a)));
@@ -151,6 +187,14 @@ public class DeclarationCheckTableModel_TestCase {
 
     private DeclarationCheckTableModel.Row row(JTable table, int viewRow) {
         return ((DeclarationCheckTableModel) table.getModel()).row(table.convertRowIndexToModel(viewRow));
+    }
+
+    private List<String> types(JTable table) {
+        List<String> types = new ArrayList<>();
+        for (int i = 0; i < table.getRowCount(); i++) {
+            types.add(row(table, i).entityType);
+        }
+        return types;
     }
 
     private List<String> iris(JTable table) {

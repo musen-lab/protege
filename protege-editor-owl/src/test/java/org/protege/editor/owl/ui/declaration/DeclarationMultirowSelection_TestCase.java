@@ -21,7 +21,7 @@ public class DeclarationMultirowSelection_TestCase {
         SwingUtilities.invokeAndWait(() -> {
             JTable table = table(new DeclarationCheckReportPanel(new DefaultListCellRenderer(),
                     DeclarationCheckReportPanel.rows(DeclarationReportOutline.of(report(4, 0, 1)))));
-            assertEquals(4, table.getColumnCount());
+            assertEquals(5, table.getColumnCount());
             assertEquals(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION, table.getSelectionModel().getSelectionMode());
             for (int column = 0; column < table.getColumnCount(); column++) {
                 assertFalse(table.isCellEditable(0, column));

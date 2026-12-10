@@ -23,10 +23,11 @@ final class DeclarationCheckTableModel extends AbstractTableModel {
 
     static final int ISSUE = 0;
     static final int ENTITY = 1;
-    static final int ACTION = 2;
-    static final int DESTINATION = 3;
+    static final int ENTITY_TYPE = 2;
+    static final int ACTION = 3;
+    static final int DESTINATION = 4;
 
-    private static final String[] COLUMNS = {"Issue", "Entity", "Action", "Suggested destination"};
+    private static final String[] COLUMNS = {"Issue", "Entity", "Entity type", "Action", "Suggested destination"};
 
     private ReportData report;
 
@@ -71,6 +72,8 @@ final class DeclarationCheckTableModel extends AbstractTableModel {
                 return row.issue;
             case ENTITY:
                 return row.entity;
+            case ENTITY_TYPE:
+                return row.entity.getEntityType().getPrintName();
             case ACTION:
                 return row.action;
             case DESTINATION:
@@ -237,6 +240,9 @@ final class DeclarationCheckTableModel extends AbstractTableModel {
                 comparison = comparison.thenComparing(row -> row.action).thenComparing(entityTies);
             } else if (column == ISSUE) {
                 comparison = (a, b) -> direction * a.issue.compareTo(b.issue);
+                comparison = comparison.thenComparing(entityTies);
+            } else if (column == ENTITY_TYPE) {
+                comparison = (a, b) -> direction * a.entityType.compareTo(b.entityType);
                 comparison = comparison.thenComparing(entityTies);
             } else if (column == ACTION) {
                 comparison = (a, b) -> direction * a.action.compareTo(b.action);

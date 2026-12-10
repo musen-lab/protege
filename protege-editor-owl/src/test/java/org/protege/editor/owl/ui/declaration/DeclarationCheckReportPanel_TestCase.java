@@ -76,9 +76,12 @@ public class DeclarationCheckReportPanel_TestCase {
             DeclarationCheckReportPanel panel = panel(DeclarationReportOutline.of(report(2, 1, 3)));
             JTable table = findAll(panel, JTable.class).get(0);
             assertEquals(6, table.getRowCount());
-            assertEquals(4, table.getColumnCount());
+            assertEquals(5, table.getColumnCount());
             assertEquals("Issue", table.getColumnName(ISSUE));
             assertEquals("Entity", table.getColumnName(ENTITY));
+            assertEquals("Entity type", table.getColumnName(ENTITY_TYPE));
+            assertEquals(ENTITY + 1, ENTITY_TYPE);
+            assertEquals(875, panel.getPreferredSize().width);
             assertEquals("Action", table.getColumnName(ACTION));
             assertEquals("Suggested destination", table.getColumnName(DESTINATION));
             assertFalse(labels(panel).contains("Entities that have missing declarations: 3"));
@@ -103,7 +106,7 @@ public class DeclarationCheckReportPanel_TestCase {
             table.getTableHeader().setSize(800, 24);
             table.setRowSelectionInterval(0, 0);
             int selectedModelRow = table.convertRowIndexToModel(0);
-            for (int column : new int[]{ISSUE, DESTINATION}) {
+            for (int column : new int[]{ISSUE, ENTITY_TYPE, DESTINATION}) {
                 Rectangle header = table.getTableHeader().getHeaderRect(column);
                 for (SortOrder order : new SortOrder[]{SortOrder.ASCENDING, SortOrder.DESCENDING}) {
                     table.getTableHeader().dispatchEvent(new MouseEvent(table.getTableHeader(),
@@ -177,7 +180,7 @@ public class DeclarationCheckReportPanel_TestCase {
                 int view = table.convertRowIndexToView(modelRow);
                 table.addRowSelectionInterval(view, view);
             }
-            for (int column : new int[]{ISSUE, DESTINATION, ENTITY, ACTION, DESTINATION}) {
+            for (int column : new int[]{ISSUE, DESTINATION, ENTITY, ENTITY_TYPE, ACTION, DESTINATION}) {
                 for (int direction = 0; direction < 2; direction++) {
                     table.getRowSorter().toggleSortOrder(column);
                     List<OWLEntity> selected = new ArrayList<>();
@@ -437,7 +440,7 @@ public class DeclarationCheckReportPanel_TestCase {
             JTable table = findAll(panel, JTable.class).get(0);
             table.getTableHeader().setSize(table.getWidth(), 24);
             for (int pass = 0; pass < 2; pass++) {
-                for (int column : new int[]{ISSUE, DESTINATION, ENTITY, ACTION}) {
+                for (int column : new int[]{ISSUE, DESTINATION, ENTITY, ENTITY_TYPE, ACTION}) {
                     int view = table.convertColumnIndexToView(column);
                     Rectangle cell = table.getCellRect(0, view, false);
                     String body = table.getToolTipText(new MouseEvent(table, MouseEvent.MOUSE_MOVED, 0, 0,
@@ -450,7 +453,11 @@ public class DeclarationCheckReportPanel_TestCase {
                         assertNotNull(heading);
                     } else {
                         assertNull(body);
-                        assertNull(heading);
+                        if (column == ENTITY_TYPE) {
+                            assertEquals("Sort by entity type, then full entity IRI.", heading);
+                        } else {
+                            assertNull(heading);
+                        }
                     }
                 }
                 table.moveColumn(table.convertColumnIndexToView(ISSUE), 3);
@@ -538,7 +545,7 @@ public class DeclarationCheckReportPanel_TestCase {
             int other = table.convertRowIndexToView(1);
             table.setRowSelectionInterval(other, other);
             InOrder order = inOrder(workspace, selection);
-            for (int column : new int[]{ISSUE, ENTITY, ACTION, DESTINATION}) {
+            for (int column : new int[]{ISSUE, ENTITY, ENTITY_TYPE, ACTION, DESTINATION}) {
                 for (int direction = 0; direction < 2; direction++) {
                     table.getRowSorter().toggleSortOrder(column);
                     assertEquals(1, table.convertRowIndexToModel(table.getSelectedRow()));
@@ -548,7 +555,7 @@ public class DeclarationCheckReportPanel_TestCase {
                     order.verify(workspace).displayOWLEntity(target);
                 }
             }
-            verify(selection, times(8)).setSelectedEntity(target);
+            verify(selection, times(10)).setSelectedEntity(target);
             assertEquals(2, table.getRowCount());
         });
     }
