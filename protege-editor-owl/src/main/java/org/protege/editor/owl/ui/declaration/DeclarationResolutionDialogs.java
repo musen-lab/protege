@@ -9,6 +9,7 @@ import org.semanticweb.owlapi.model.OWLOntology;
 import javax.swing.*;
 import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.event.ActionEvent;
 import java.util.List;
 import java.util.Optional;
 
@@ -66,8 +67,16 @@ final class DeclarationResolutionDialogs implements DeclarationResolutionActions
 
     /** Builds the per-entity destination prompt with an explicit Skip action. */
     static JOptionPane destinationPrompt(Component content) {
-        return new JOptionPane(content, JOptionPane.QUESTION_MESSAGE, JOptionPane.DEFAULT_OPTION,
+        JOptionPane prompt = new JOptionPane(content, JOptionPane.QUESTION_MESSAGE, JOptionPane.DEFAULT_OPTION,
                 null, new Object[]{"OK", "Skip"}, "OK");
+        prompt.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke("ESCAPE"), "ignoreEscape");
+        prompt.getActionMap().put("ignoreEscape", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                // Consume Escape so it cannot discard the destination choices collected so far.
+            }
+        });
+        return prompt;
     }
 
     @Override
