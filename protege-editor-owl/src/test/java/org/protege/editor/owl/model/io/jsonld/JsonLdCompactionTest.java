@@ -4,15 +4,98 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.jsonldjava.core.JsonLdOptions;
 import com.github.jsonldjava.core.JsonLdProcessor;
 import com.github.jsonldjava.core.MemoizedJsonLdCompactor;
+import com.github.jsonldjava.core.Context;
+import com.github.jsonldjava.core.JsonLdApi;
 import com.github.jsonldjava.utils.JsonUtils;
 import org.junit.Test;
 
 import java.util.Collections;
 import java.util.Map;
+import java.util.LinkedHashMap;
+import java.lang.reflect.Method;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.net.URL;
+import java.net.URLClassLoader;
 
-import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.*;
 
 public class JsonLdCompactionTest {
+
+    @Test
+    public void unaliasedNodeAndListPropertiesMatchTheLibraryWithALargeContext() throws Exception {
+        Map<String, Object> context = new LinkedHashMap<>();
+        context.put("ex", "http://example.org/");
+        context.put("ex:shared", "http://other.example/blocked");
+        for (int i = 0; i < 2048; i++) {
+            context.put("Class" + i, "http://example.org/Class" + i);
+        }
+        // Both colliding property names have been omitted from the generated context.
+        Object input = JsonUtils.fromString("[{\"@id\":\"urn:subject\","
+                + "\"http://example.org/shared\":[{\"@id\":\"urn:target\"},"
+                + "{\"@list\":[{\"@id\":\"_:a\"},{\"@value\":\"text\"}]}],"
+                + "\"http://elsewhere/shared\":[{\"@id\":\"_:a\"},"
+                + "{\"@list\":[{\"@id\":\"urn:target\"}]}]}]");
+        for (boolean arrays : new boolean[]{true, false}) {
+            JsonLdOptions options = new JsonLdOptions();
+            options.setCompactArrays(arrays);
+            Object expanded = JsonLdProcessor.expand(input, options);
+            ObjectMapper mapper = new ObjectMapper();
+            assertEquals(mapper.valueToTree(JsonLdProcessor.compact(expanded,
+                            Collections.singletonMap("@context", context), options)),
+                    mapper.valueToTree(MemoizedJsonLdCompactor.compact(expanded, context, options)));
+        }
+    }
+
+    @Test
+    public void libraryCompactionActuallyDispatchesToTheOverride() throws Exception {
+        JsonLdOptions options = new JsonLdOptions();
+        Method factory = MemoizedJsonLdCompactor.class.getDeclaredMethod("indexedContext", Map.class, JsonLdOptions.class);
+        factory.setAccessible(true);
+        Context active = (Context) factory.invoke(null, Collections.emptyMap(), options);
+        Field cache = active.getClass().getDeclaredField("identifiers");
+        cache.setAccessible(true);
+        assertTrue(((Map<?, ?>) cache.get(active)).isEmpty());
+        Object expanded = JsonLdProcessor.expand(JsonUtils.fromString(
+                "[{\"@id\":\"urn:subject\",\"urn:link\":[{\"@id\":\"urn:target\"}]}]"));
+        new JsonLdApi(options).compact(active, null, expanded, true);
+        assertFalse("The package-private override must receive calls from JsonLdApi",
+                ((Map<?, ?>) cache.get(active)).isEmpty());
+    }
+
+    @Test
+    public void aSeparateRuntimePackageFailsWithAnActionableError() throws Exception {
+        String adapter = MemoizedJsonLdCompactor.class.getName();
+        URL classes = MemoizedJsonLdCompactor.class.getProtectionDomain().getCodeSource().getLocation();
+        try (URLClassLoader isolated = new URLClassLoader(new URL[]{classes}, Context.class.getClassLoader()) {
+            @Override
+            protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+                synchronized (getClassLoadingLock(name)) {
+                    if (name.startsWith(adapter)) {
+                        Class<?> type = findLoadedClass(name);
+                        if (type == null) {
+                            type = findClass(name);
+                        }
+                        if (resolve) {
+                            resolveClass(type);
+                        }
+                        return type;
+                    }
+                    return super.loadClass(name, resolve);
+                }
+            }
+        }) {
+            Class<?> copy = isolated.loadClass(adapter);
+            try {
+                copy.getMethod("compact", Object.class, Map.class, JsonLdOptions.class)
+                        .invoke(null, Collections.emptyList(), Collections.emptyMap(), new JsonLdOptions());
+                fail("Loading Context from another runtime package must fail fast");
+            } catch (InvocationTargetException expected) {
+                assertTrue(expected.getCause() instanceof IllegalStateException);
+                assertTrue(expected.getCause().getMessage().contains("inlined"));
+            }
+        }
+    }
 
     @Test
     @SuppressWarnings("unchecked")
@@ -68,7 +151,7 @@ public class JsonLdCompactionTest {
             options.setCompactArrays(arrays);
             Map<String, Object> wrapped = Collections.singletonMap("@context", context);
             assertEquals(mapper.valueToTree(JsonLdProcessor.compact(input, wrapped, options)),
-                    mapper.valueToTree(MemoizedJsonLdCompactor.compact(input, context, options)));
+                    mapper.valueToTree(MemoizedJsonLdCompactor.compact(JsonLdProcessor.expand(input, options), context, options)));
             assertEquals(mapper.valueToTree(JsonLdProcessor.flatten(input, wrapped, options)),
                     mapper.valueToTree(MemoizedJsonLdCompactor.flatten(input, context, options)));
         }
@@ -103,13 +186,13 @@ public class JsonLdCompactionTest {
                 options.setCompactArrays(arrays);
                 ObjectMapper mapper = new ObjectMapper();
                 Object expected = JsonLdProcessor.compact(input, Collections.singletonMap("@context", context), options);
-                Object actual = MemoizedJsonLdCompactor.compact(input, context, options);
+                Object actual = MemoizedJsonLdCompactor.compact(JsonLdProcessor.expand(input, options), context, options);
                 assertEquals(mapper.valueToTree(expected), mapper.valueToTree(actual));
             }
         }
         for (Object empty : new Object[]{Collections.emptyList(), Collections.singletonList(Collections.singletonMap("@id", "urn:only"))}) {
             assertEquals(JsonLdProcessor.compact(empty, Collections.emptyMap(), new JsonLdOptions()),
-                    MemoizedJsonLdCompactor.compact(empty, Collections.emptyMap(), new JsonLdOptions()));
+                    MemoizedJsonLdCompactor.compact(JsonLdProcessor.expand(empty), Collections.emptyMap(), new JsonLdOptions()));
         }
     }
 }

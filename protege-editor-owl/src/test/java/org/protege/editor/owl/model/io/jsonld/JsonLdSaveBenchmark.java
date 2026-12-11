@@ -65,35 +65,19 @@ public class JsonLdSaveBenchmark {
         saving = true;
         tick = System.nanoTime();
         if (args[0].startsWith("stages")) {
-            Path draft = Files.createTempFile("vo-draft-", ".jsonld");
-            try {
-                Object expanded;
-                try {
-                    Method write = ConfigurableJsonLdStorer.class.getDeclaredMethod("writeDraft", OWLOntology.class, OWLDocumentFormat.class, Path.class);
-                    write.setAccessible(true);
-                    write.invoke(null, ontology, format, draft);
-                    stage("draft");
-                    try (InputStream in = Files.newInputStream(draft)) {
-                        expanded = JsonLdPostProcessor.rebuild(in, prefs);
-                    }
-                } catch (NoSuchMethodException direct) {
-                    com.github.jsonldjava.core.RDFDataset dataset = JsonLdDatasetBuilder.build(ontology, format);
-                    stage("dataset");
-                    expanded = JsonLdPostProcessor.fromDataset(dataset, prefs);
-                }
-                stage("rebuild");
-                JsonLdContextBuilder builder = new JsonLdContextBuilder(prefs);
-                Map<String, Object> context = builder.build(ontology, format, JsonLdPostProcessor.usedIris(expanded));
-                stage("context");
-                com.fasterxml.jackson.databind.JsonNode doc = JsonLdPostProcessor.shapeAndFinish(expanded, context, builder.getPrefixNames(), prefs);
-                stage("shape-and-finish");
-                try (Writer out = Files.newBufferedWriter(output)) {
-                    JsonLdPostProcessor.write(doc, prefs, out);
-                }
-                stage("write");
-            } finally {
-                Files.deleteIfExists(draft);
+            com.github.jsonldjava.core.RDFDataset dataset = JsonLdDatasetBuilder.build(ontology, format);
+            stage("dataset");
+            Object expanded = JsonLdPostProcessor.fromDataset(dataset, prefs);
+            stage("rdf-to-expanded");
+            JsonLdContextBuilder builder = new JsonLdContextBuilder(prefs);
+            Map<String, Object> context = builder.build(ontology, format, JsonLdPostProcessor.usedIris(expanded));
+            stage("context");
+            com.fasterxml.jackson.databind.JsonNode doc = JsonLdPostProcessor.shapeAndFinish(expanded, context, builder.getPrefixNames(), prefs);
+            stage("shape-and-finish");
+            try (Writer out = Files.newBufferedWriter(output)) {
+                JsonLdPostProcessor.write(doc, prefs, out);
             }
+            stage("write");
         } else {
             try (OutputStream out = Files.newOutputStream(output)) {
                 if (args[0].equals("turtle")) {

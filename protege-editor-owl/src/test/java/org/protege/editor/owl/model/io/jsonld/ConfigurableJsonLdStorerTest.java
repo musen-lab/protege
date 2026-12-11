@@ -270,7 +270,7 @@ public class ConfigurableJsonLdStorerTest {
                 for (boolean rdfType : new boolean[]{false, true}) {
                     prefs.setUseNativeTypes(nativeTypes);
                     prefs.setUseRdfType(rdfType);
-                    Object expected = JsonLdPostProcessor.rebuild(new ByteArrayInputStream(draft.toByteArray()), prefs);
+                    Object expected = LegacyJsonLdDraft.read(new ByteArrayInputStream(draft.toByteArray()), prefs);
                     Object actual = JsonLdPostProcessor.fromDataset(JsonLdDatasetBuilder.build(ontology, format), prefs);
                     assertEquals(JsonLdProcessor.normalize(expected, canonical), JsonLdProcessor.normalize(actual, canonical));
                 }

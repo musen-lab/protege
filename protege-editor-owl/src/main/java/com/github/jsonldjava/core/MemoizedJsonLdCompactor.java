@@ -24,12 +24,15 @@ public final class MemoizedJsonLdCompactor {
     private MemoizedJsonLdCompactor() {
     }
 
+    /**
+     * Compacts an already-expanded RDF representation, including any blank-node
+     * embedding. Callers normalize input before entry; this step does not expand again.
+     */
     @SuppressWarnings("unchecked")
     public static Map<String, Object> compact(Object expanded, Map<String, Object> context,
                                              JsonLdOptions options) throws JsonLdError {
         MemoizedContext active = indexedContext(context, options);
-        Object compacted = new JsonLdApi(options).compact(active, null,
-                JsonLdProcessor.expand(expanded, options), options.getCompactArrays());
+        Object compacted = new JsonLdApi(options).compact(active, null, expanded, options.getCompactArrays());
         // Same wrapping as JsonLdProcessor.compact, for our generated context.
         if (compacted instanceof List) {
             List<?> nodes = (List<?>) compacted;
@@ -68,6 +71,10 @@ public final class MemoizedJsonLdCompactor {
     }
 
     private static MemoizedContext indexedContext(Map<String, Object> context, JsonLdOptions options) {
+        if (Context.class.getClassLoader() != MemoizedJsonLdCompactor.class.getClassLoader()) {
+            throw new IllegalStateException("JSON-LD context optimization requires jsonld-java "
+                    + "to be inlined into the OWL editor bundle (the same runtime package)");
+        }
         MemoizedContext active = (MemoizedContext) new MemoizedContext(options).parse(context);
         active.indexDefinitions(context);
         return active;
@@ -108,7 +115,7 @@ public final class MemoizedJsonLdCompactor {
             }
         }
 
-        private String compactWithoutTerm(String iri, boolean relativeToVocab) {
+        private String compactWithoutTerm(String iri, Object value, boolean relativeToVocab) {
             if (iri == null) {
                 return null;
             }
@@ -134,7 +141,7 @@ public final class MemoizedJsonLdCompactor {
                 }
                 for (String term : node.terms) {
                     String candidate = term + ":" + iri.substring(i + 1);
-                    best = Context._iriCompactionStep5point4(iri, null, best, candidate, definitions);
+                    best = Context._iriCompactionStep5point4(iri, value, best, candidate, definitions);
                 }
             }
             return best != null ? best : relativeToVocab ? iri : JsonLdUrl.removeBase(get("@base"), iri);
@@ -142,6 +149,15 @@ public final class MemoizedJsonLdCompactor {
 
         @Override
         String compactIri(String iri, Object value, boolean relativeToVocab, boolean reverse) {
+            if (iri == null) {
+                return null;
+            }
+            // Without an inverse entry, neither nodes nor lists nor literals can
+            // select a term. Preserve the value-dependent prefix-collision rule,
+            // but avoid the library's full term scan for each property value.
+            if (value != null && (!relativeToVocab || !getInverse().containsKey(iri))) {
+                return compactWithoutTerm(iri, value, relativeToVocab);
+            }
             if (value instanceof Map && ((Map<?, ?>) value).containsKey("@value")) {
                 Map<?, ?> literal = (Map<?, ?>) value;
                 // Term selection inspects literal metadata, never its lexical text or
@@ -169,7 +185,7 @@ public final class MemoizedJsonLdCompactor {
                 // their first lookup must avoid a scan through all class definitions.
                 compact = relativeToVocab && getInverse().containsKey(iri)
                         ? super.compactIri(iri, null, true, reverse)
-                        : compactWithoutTerm(iri, relativeToVocab);
+                        : compactWithoutTerm(iri, null, relativeToVocab);
                 cache.put(iri, compact);
             }
             return compact;

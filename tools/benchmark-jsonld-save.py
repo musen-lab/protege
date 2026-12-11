@@ -6,6 +6,7 @@ Input data, profiles and save outputs are deliberately kept outside the reposito
 """
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -24,16 +25,21 @@ def main():
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--timeout", type=int, default=180)
     parser.add_argument("--heap", default="4g")
-    parser.add_argument("--baseline-classes", "--classes", dest="baseline_classes", type=Path,
-                        help="Optional snapshot of compiled classes, ahead of current classes")
+    snapshots = parser.add_mutually_exclusive_group()
+    snapshots.add_argument("--classes", type=Path, help="Optional snapshot of current compiled classes")
+    snapshots.add_argument("--baseline-classes", type=Path,
+                           help="Older compiled classes for whole-save comparisons (not stage profiling)")
     parser.add_argument("--settings", type=Path, help="Optional properties file: preset plus individual preference overrides")
     args = parser.parse_args()
+    if args.baseline_classes and args.mode.startswith("stages"):
+        parser.error("Stage profiling describes the current pipeline; use --mode default for older baseline classes")
     root = Path(__file__).resolve().parents[1]
     report = root / "protege-editor-owl/target/surefire-reports/TEST-org.protege.editor.owl.model.io.jsonld.JsonLdPostProcessorTest.xml"
     properties = ET.parse(report).findall(".//property")
     cp = next(p.get("value") for p in properties if p.get("name") == "java.class.path")
-    if args.baseline_classes:
-        cp = str(args.baseline_classes.resolve()) + ":" + cp
+    class_directory = args.classes or args.baseline_classes
+    if class_directory:
+        cp = str(class_directory.resolve()) + os.pathsep + cp
     args.output_dir.mkdir(parents=True, exist_ok=True)
     results = []
     for index in range(1, args.runs + 1):

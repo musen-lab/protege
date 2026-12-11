@@ -13,11 +13,9 @@ import com.github.jsonldjava.core.JsonLdOptions;
 import com.github.jsonldjava.core.JsonLdProcessor;
 import com.github.jsonldjava.core.RDFDataset;
 import com.github.jsonldjava.core.MemoizedJsonLdCompactor;
-import com.github.jsonldjava.utils.JsonUtils;
 
 import javax.annotation.Nonnull;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.Writer;
 import java.util.*;
@@ -25,8 +23,7 @@ import java.util.*;
 /**
  * Turns RDF datasets into the final JSON-LD document and writes it out.
  * The conversion applies literal and type options; shaping compacts or flattens the
- * result and removes unused prefix declarations. The draft rebuild entry point is
- * retained for compatibility and comparison with older saves.
+ * result and removes unused prefix declarations.
  */
 public final class JsonLdPostProcessor {
 
@@ -38,27 +35,6 @@ public final class JsonLdPostProcessor {
     private static final String RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 
     private JsonLdPostProcessor() {
-    }
-
-    /**
-     * Turns the draft into triples and back into expanded JSON-LD, applying useNativeTypes and useRdfType.
-     * Passes the RDF dataset directly between conversions, avoiding a complete N-Quads string and
-     * its reparse. RDF lists come out as JSON-LD lists.
-     *
-     * @param draft stream containing JSON-LD written by OWL API
-     * @param prefs settings for native literal values and RDF type handling
-     * @return the expanded JSON-LD representation
-     * @throws IOException if the draft cannot be read or processed
-     */
-    @Nonnull
-    public static Object rebuild(@Nonnull InputStream draft, @Nonnull JsonLdPreferences prefs) throws IOException {
-        try {
-            JsonLdOptions toRdf = new JsonLdOptions();
-            RDFDataset dataset = (RDFDataset) JsonLdProcessor.toRDF(JsonUtils.fromInputStream(draft), toRdf);
-            return fromDataset(dataset, prefs);
-        } catch (JsonLdError e) {
-            throw new IOException("JSON-LD processing failed: " + e.getMessage(), e);
-        }
     }
 
     /** Converts an RDF dataset to expanded JSON-LD, retaining the configured literal/type behavior. */
@@ -94,15 +70,28 @@ public final class JsonLdPostProcessor {
                 continue;
             }
             Map<String, Object> node = (Map<String, Object>) item;
-            Object types = node.remove("@type");
+            Object types = node.get("@type");
             if (types instanceof List) {
-                List<Object> values = (List<Object>) node.computeIfAbsent(RDF_TYPE, key -> new ArrayList<>());
+                List<Object> values = node.get(RDF_TYPE) instanceof List
+                        ? (List<Object>) node.get(RDF_TYPE) : new ArrayList<>();
                 for (Object type : (List<?>) types) {
                     Object value = Collections.singletonMap("@id", type);
                     if (!values.contains(value)) {
                         values.add(value);
                     }
                 }
+                // Rename in place rather than appending rdf:type after every other
+                // property. KeyOrdering.NONE retains this natural field position.
+                Map<String, Object> ordered = new LinkedHashMap<>();
+                for (Map.Entry<String, Object> entry : node.entrySet()) {
+                    if ("@type".equals(entry.getKey()) || RDF_TYPE.equals(entry.getKey())) {
+                        ordered.putIfAbsent(RDF_TYPE, values);
+                    } else {
+                        ordered.put(entry.getKey(), entry.getValue());
+                    }
+                }
+                node.clear();
+                node.putAll(ordered);
             }
             // Only graph nodes have rdf:type properties; a literal's @type is its datatype.
             moveTypeKeywordIntoRdfType(node.get("@graph"));
