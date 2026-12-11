@@ -150,6 +150,23 @@ public class OntologyCatalogManager {
         return activeCatalogFolder;
     }
 
+    /** Reads an existing catalog without indexing its folder or making it active. */
+    public Optional<XMLCatalog> readCatalog(File folder) {
+        XMLCatalog loaded = localCatalogs.get(folder);
+        if (loaded != null) {
+            return Optional.of(loaded);
+        }
+        File file = getCatalogFile(folder);
+        if (file.isFile()) {
+            try {
+                return Optional.of(CatalogUtilities.parseDocument(file.toURI().toURL()));
+            } catch (IOException e) {
+                logger.warn("Could not read ontology catalog " + file, e);
+            }
+        }
+        return Optional.empty();
+    }
+
     public XMLCatalog addFolder(File dir) {
         XMLCatalog lib = localCatalogs.get(dir);
         // Add the parent file which will be the folder
