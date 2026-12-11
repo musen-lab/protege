@@ -153,7 +153,7 @@ visitor-based, Jackson-independent `OwlJsonSerializer`. Convert OWL-valued DTO f
 to ordinary data explicitly; they are not automatically given the versioned OWL
 format by the DTO serializer. The OWL serializer supports all standard OWL API
 5.5.1 object/change/change-data visitor families and ancillary IDs/import
-declarations/change records. See [the structural format](owl-json.md).
+declarations/change records.
 It never applies changes, follows imported ontology graphs, or infers application
 status. A tool's payload must distinguish proposed from applied operations.
 
