@@ -6,7 +6,6 @@ import org.semanticweb.owlapi.io.RDFNode;
 import org.semanticweb.owlapi.io.RDFResource;
 import org.semanticweb.owlapi.io.RDFTriple;
 import org.semanticweb.owlapi.model.*;
-import org.semanticweb.owlapi.rdf.RDFRendererBase;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -17,10 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.Set;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.Comparator;
@@ -67,7 +63,7 @@ final class StreamingJsonLdWriter implements Closeable {
 
     void render(OWLOntology ontology, OWLDocumentFormat format, JsonGenerator output) throws IOException {
         checkCancelled();
-        new Renderer(ontology, format).render();
+        new OntologyRdfRenderer(ontology, format, this::triple).render();
         write(output);
     }
 
@@ -100,43 +96,6 @@ final class StreamingJsonLdWriter implements Closeable {
 
     private static String id(RDFResource value) {
         return value.isAnonymous() ? "_:" + value.getNodeIDValue() : value.getIRI().toString();
-    }
-
-    /** Uses only OWL API's exported types, without RioRenderer's global rendered-statement set. */
-    private final class Renderer extends RDFRendererBase {
-        Renderer(OWLOntology ontology, OWLDocumentFormat format) {
-            super(ontology, format);
-        }
-
-        @Override
-        public void render(RDFResource root, boolean rootNode) throws IOException {
-            Set<RDFResource> visited = new HashSet<>();
-            ArrayDeque<RDFResource> work = new ArrayDeque<>();
-            visited.add(root);
-            work.add(root);
-            while (!work.isEmpty()) {
-                checkCancelled();
-                for (RDFTriple triple : getRDFGraph().getTriplesForSubject(work.removeFirst())) {
-                    triple(triple);
-                    if (triple.getObject() instanceof RDFResource) {
-                        RDFResource next = (RDFResource) triple.getObject();
-                        if (!getRDFGraph().getTriplesForSubject(next).isEmpty() && visited.add(next)) {
-                            work.add(next);
-                        }
-                    }
-                }
-            }
-        }
-
-        @Override protected void beginDocument() { }
-        @Override protected void endDocument() { }
-        @Override protected void writeAnnotationPropertyComment(OWLAnnotationProperty property) { }
-        @Override protected void writeDataPropertyComment(OWLDataProperty property) { }
-        @Override protected void writeObjectPropertyComment(OWLObjectProperty property) { }
-        @Override protected void writeClassComment(OWLClass cls) { }
-        @Override protected void writeDatatypeComment(OWLDatatype datatype) { }
-        @Override protected void writeIndividualComments(OWLNamedIndividual individual) { }
-        @Override protected void writeBanner(String banner) { }
     }
 
     private static String encode(String value) {

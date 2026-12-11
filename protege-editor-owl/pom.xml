@@ -235,6 +235,9 @@
 					<instructions>
 						<Bundle-Activator>org.protege.editor.owl.ProtegeOWL</Bundle-Activator>
 						<Bundle-SymbolicName>org.protege.editor.owl;singleton:=true</Bundle-SymbolicName>
+						<!-- Keep jsonld-java inlined here: MemoizedJsonLdCompactor overrides a
+						     package-private Context hook and must share its runtime package/classloader.
+						     The adapter fails fast if Context is imported from another bundle. -->
 						<Embed-Dependency>*;scope=provided;inline=true</Embed-Dependency>
 						<Export-Package>
 							org.protege.editor.owl.*;version=${project.version},
