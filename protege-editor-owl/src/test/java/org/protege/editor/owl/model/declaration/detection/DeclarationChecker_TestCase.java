@@ -9,6 +9,7 @@ import org.protege.editor.owl.model.declaration.placement.OwnershipRules;
 import com.google.common.collect.ImmutableList;
 import org.junit.Test;
 import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.OWLOntologyID;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -40,12 +41,13 @@ public class DeclarationChecker_TestCase {
     public void shouldBuildOneIndexAndHandItToBothChecks() throws Exception {
         RecordingMissingChecker missing = new RecordingMissingChecker();
         RecordingMisplacedChecker misplaced = new RecordingMisplacedChecker();
+        OWLOntology current = ClosureFixtures.threeLevelClosure();
 
-        new DeclarationChecker(missing, misplaced, () -> true)
-                .check(ClosureFixtures.threeLevelClosure());
+        new DeclarationChecker(missing, misplaced, () -> true).check(current);
 
         assertNotNull(missing.index);
         assertSame("both checks must share one walk of the closure", missing.index, misplaced.index);
+        assertEquals(current.getOntologyID(), missing.defaultDestination);
     }
 
     @Test
@@ -172,11 +174,13 @@ public class DeclarationChecker_TestCase {
     private static class RecordingMissingChecker extends MissingDeclarationChecker {
 
         private DeclarationIndex index;
+        private OWLOntologyID defaultDestination;
 
         @Override
-        MissingDeclarationReport check(DeclarationIndex index) {
+        MissingDeclarationReport check(DeclarationIndex index, OWLOntologyID defaultDestination) {
             this.index = index;
-            return super.check(index);
+            this.defaultDestination = defaultDestination;
+            return super.check(index, defaultDestination);
         }
     }
 

@@ -3,6 +3,8 @@ package org.protege.editor.owl.model.declaration.detection;
 import org.protege.editor.owl.model.declaration.DeclarationSeverity;
 import org.protege.editor.owl.model.declaration.MissingDeclarationFinding;
 import org.protege.editor.owl.model.declaration.MissingDeclarationReport;
+import org.protege.editor.owl.model.declaration.placement.OwnershipRules;
+import org.protege.editor.owl.model.declaration.resolution.DeclarationResolutionPlanner;
 
 import com.google.common.collect.ImmutableList;
 import org.junit.Before;
@@ -12,15 +14,18 @@ import org.semanticweb.owlapi.model.*;
 import org.semanticweb.owlapi.model.parameters.Imports;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 import static org.junit.Assert.*;
+import static org.protege.editor.owl.model.declaration.MissingDeclarationFinding.PlacementMethod.*;
 
 /**
  * Verifies the findings produced by {@link MissingDeclarationChecker} and the entities it ignores.
@@ -62,11 +67,12 @@ public class MissingDeclarationChecker_TestCase {
         manager.addAxiom(module, df.getOWLSubClassOfAxiom(entity, df.getOWLThing()));
         MissingDeclarationFinding finding = checker.check(root).getFindings().get(0);
         assertEquals(Optional.of(module.getOntologyID()), finding.getPlacementOntology());
+        assertEquals(Optional.of(IMPORT_CLOSURE), finding.getPlacementMethod());
         assertEquals(2, finding.getMentioningOntologies().size());
     }
 
     @Test
-    public void shouldKeepAmbiguousTargetsAbsentAndCapturePlacementChangesInNewFindings() throws Exception {
+    public void shouldDefaultAmbiguousTargetsToTheCheckedOntologyAndCapturePlacementChanges() throws Exception {
         OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
         OWLDataFactory df = manager.getOWLDataFactory();
         OWLOntology root = manager.createOntology(IRI.create("http://example.org/root"));
@@ -78,15 +84,137 @@ public class MissingDeclarationChecker_TestCase {
             manager.addAxiom(member, df.getOWLSubClassOfAxiom(entity, df.getOWLThing()));
         }
         MissingDeclarationFinding before = checker.check(root).getFindings().get(0);
-        assertEquals(Optional.empty(), before.getPlacementOntology());
+        assertEquals(Optional.of(root.getOntologyID()), before.getPlacementOntology());
+        assertEquals(Optional.of(CURRENT_ONTOLOGY_DEFAULT), before.getPlacementMethod());
         manager.applyChange(new AddImport(left, df.getOWLImportsDeclaration(right.getOntologyID().getOntologyIRI().get())));
         MissingDeclarationFinding after = checker.check(root).getFindings().get(0);
         assertEquals(Optional.of(right.getOntologyID()), after.getPlacementOntology());
+        assertEquals(Optional.of(IMPORT_CLOSURE), after.getPlacementMethod());
         assertEquals(before.getMentioningOntologies(), after.getMentioningOntologies());
         assertNotEquals(before, after);
-        assertEquals(Optional.empty(), before.getPlacementOntology());
+        assertEquals(Optional.of(root.getOntologyID()), before.getPlacementOntology());
         manager.applyChange(new AddImport(right, df.getOWLImportsDeclaration(left.getOntologyID().getOntologyIRI().get())));
-        assertEquals(Optional.empty(), checker.check(root).getFindings().get(0).getPlacementOntology());
+        MissingDeclarationFinding cyclic = checker.check(root).getFindings().get(0);
+        assertEquals(Optional.of(root.getOntologyID()), cyclic.getPlacementOntology());
+        assertEquals(Optional.of(CURRENT_ONTOLOGY_DEFAULT), cyclic.getPlacementMethod());
+    }
+
+    @Test
+    public void shouldSuggestTheNamespaceOwnerBeforeRootAndStayCleanAfterApplyingTheSuggestion() throws Exception {
+        OWLOntology root = ambiguousMentions("http://example.org/owner#X", "http://example.org/owner");
+        OWLOntologyManager manager = root.getOWLOntologyManager();
+        OWLOntology owner = manager.getOntology(IRI.create("http://example.org/owner"));
+        OWLClass entity = manager.getOWLDataFactory().getOWLClass(IRI.create("http://example.org/owner#X"));
+        assertFalse(FirstMentionStrategy.over(root).resolve(entity).isPresent());
+        Map<OWLOntology, Set<OWLAxiom>> before = axiomsByOntology(root);
+        MissingDeclarationFinding finding = DeclarationChecker.forcingAllChecks().check(root).getMissing().getFindings().get(0);
+        assertEquals(Optional.of(owner.getOntologyID()), finding.getPlacementOntology());
+        assertEquals(Optional.of(OWNERSHIP_RULE), finding.getPlacementMethod());
+        assertEquals(before, axiomsByOntology(root));
+        DeclarationResolutionPlanner.Plan plan = new DeclarationResolutionPlanner(root, ontology -> true).plan(
+                Collections.singletonList(finding), Collections.emptyList(), Collections.singletonMap(entity, owner));
+        assertEquals(1, plan.getChanges().size());
+        manager.applyChanges(plan.getChanges());
+        assertTrue(owner.containsAxiom(manager.getOWLDataFactory().getOWLDeclarationAxiom(entity)));
+        assertTrue(root.getDeclarationAxioms(entity).isEmpty());
+        assertTrue(DeclarationChecker.forcingAllChecks().check(root).getMissing().isEmpty());
+        assertTrue(DeclarationChecker.forcingAllChecks().check(root).getMisplaced().isEmpty());
+    }
+
+    @Test
+    public void shouldKeepTheExistingOboRulePriorityWhenSelectingAnOwnerBeforeRoot() throws Exception {
+        OWLOntology root = ambiguousMentions("http://purl.obolibrary.org/obo/GO_0006915",
+                "http://purl.obolibrary.org/obo/go.owl");
+        OWLOntologyManager manager = root.getOWLOntologyManager();
+        OWLOntology namespaceOwner = manager.createOntology(IRI.create("http://purl.obolibrary.org/obo"));
+        manager.applyChange(new AddImport(root, manager.getOWLDataFactory().getOWLImportsDeclaration(
+                namespaceOwner.getOntologyID().getOntologyIRI().get())));
+        MissingDeclarationFinding finding = new MissingDeclarationChecker(OwnershipRules::registered)
+                .check(root).getFindings().get(0);
+        assertEquals(Optional.of(manager.getOntology(IRI.create("http://purl.obolibrary.org/obo/go.owl"))
+                .getOntologyID()), finding.getPlacementOntology());
+        assertEquals(Optional.of(OWNERSHIP_RULE), finding.getPlacementMethod());
+    }
+
+    @Test
+    public void shouldUseOnlyTheSuppliedRulesOncePerCheckAndReuseTheIndexForPunnedEntities() throws Exception {
+        OWLOntology root = ambiguousMentions("http://example.org/owner#X", "http://example.org/owner");
+        OWLOntologyManager manager = root.getOWLOntologyManager();
+        OWLDataFactory factory = manager.getOWLDataFactory();
+        IRI iri = IRI.create("http://example.org/owner#X");
+        for (String name : new String[]{"A", "B"}) {
+            manager.addAxiom(manager.getOntology(IRI.create("http://example.org/" + name)),
+                    factory.getOWLClassAssertionAxiom(factory.getOWLClass(iri), factory.getOWLNamedIndividual(iri)));
+        }
+        for (MissingDeclarationFinding finding : new MissingDeclarationChecker(ImmutableList::of).check(root).getFindings()) {
+            assertEquals(Optional.of(root.getOntologyID()), finding.getPlacementOntology());
+            assertEquals(Optional.of(CURRENT_ONTOLOGY_DEFAULT), finding.getPlacementMethod());
+        }
+        AtomicInteger reads = new AtomicInteger();
+        MissingDeclarationChecker configured = new MissingDeclarationChecker(() -> {
+            assertEquals(1, reads.incrementAndGet());
+            return OwnershipRules.registered();
+        });
+        OWLOntology observed = org.mockito.Mockito.spy(root);
+        DeclarationIndex index = DeclarationIndex.over(observed);
+        org.mockito.Mockito.clearInvocations(observed);
+        List<MissingDeclarationFinding> findings = configured.check(index, root.getOntologyID()).getFindings();
+        assertEquals(2, findings.size());
+        for (MissingDeclarationFinding finding : findings) {
+            assertEquals(Optional.of(manager.getOntology(IRI.create("http://example.org/owner")).getOntologyID()),
+                    finding.getPlacementOntology());
+            assertEquals(Optional.of(OWNERSHIP_RULE), finding.getPlacementMethod());
+        }
+        assertEquals(1, reads.get());
+        org.mockito.Mockito.verifyNoInteractions(observed);
+    }
+
+    @Test
+    public void shouldPreserveTheVersionedOwnerIdentityInTheSuggestion() throws Exception {
+        OWLOntology root = ambiguousMentions("http://example.org/owner#X", "http://example.org/owner");
+        OWLOntologyManager manager = root.getOWLOntologyManager();
+        OWLOntology owner = manager.getOntology(IRI.create("http://example.org/owner"));
+        OWLOntologyID versioned = new OWLOntologyID(IRI.create("http://example.org/owner"),
+                IRI.create("http://example.org/owner/v1"));
+        manager.applyChange(new SetOntologyID(owner, versioned));
+        assertTrue(root.getImportsClosure().contains(owner));
+        MissingDeclarationFinding finding = new MissingDeclarationChecker(OwnershipRules::registered)
+                .check(root).getFindings().get(0);
+        assertEquals(Optional.of(versioned), finding.getPlacementOntology());
+        assertEquals(Optional.of(OWNERSHIP_RULE), finding.getPlacementMethod());
+    }
+
+    @Test
+    public void shouldPreserveAnonymousAndVersionedCurrentOntologyDefaultsForPunnedEntities() throws Exception {
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        OWLDataFactory df = manager.getOWLDataFactory();
+        OWLOntology anonymous = manager.createOntology();
+        OWLOntology versioned = manager.createOntology(new OWLOntologyID(
+                IRI.create("urn:current"), IRI.create("urn:current-version")));
+        int ordinal = 0;
+        for (OWLOntology root : new OWLOntology[]{anonymous, versioned}) {
+            OWLOntology left = manager.createOntology(IRI.create("urn:left" + ordinal));
+            OWLOntology right = manager.createOntology(IRI.create("urn:right" + ordinal++));
+            IRI punned = IRI.create("urn:punned");
+            OWLClass clazz = df.getOWLClass(punned);
+            OWLNamedIndividual individual = df.getOWLNamedIndividual(punned);
+            for (OWLOntology member : new OWLOntology[]{left, right}) {
+                manager.applyChange(new AddImport(root,
+                        df.getOWLImportsDeclaration(member.getOntologyID().getOntologyIRI().get())));
+                manager.addAxiom(member, df.getOWLClassAssertionAxiom(clazz, individual));
+            }
+            List<MissingDeclarationFinding> findings = checker.check(root).getFindings();
+            assertEquals(2, findings.size());
+            for (MissingDeclarationFinding finding : findings) {
+                assertEquals(Optional.of(root.getOntologyID()), finding.getPlacementOntology());
+                assertEquals(Optional.of(CURRENT_ONTOLOGY_DEFAULT), finding.getPlacementMethod());
+                assertEquals(2, finding.getMentioningOntologies().size());
+                assertFalse(finding.getMentioningOntologies().contains(root.getOntologyID()));
+            }
+            assertTrue(root.getAxioms().isEmpty());
+            assertEquals(1, left.getAxiomCount());
+            assertEquals(1, right.getAxiomCount());
+        }
     }
 
     @Test
@@ -98,8 +226,10 @@ public class MissingDeclarationChecker_TestCase {
         OWLOntology observed = org.mockito.Mockito.spy(root);
         DeclarationIndex index = DeclarationIndex.over(observed);
         org.mockito.Mockito.clearInvocations(observed);
-        MissingDeclarationFinding finding = checker.check(index).getFindings().get(0);
+        MissingDeclarationFinding finding = checker.check(index, root.getOntologyID()).getFindings().get(0);
         assertEquals(Optional.of(root.getOntologyID()), finding.getPlacementOntology());
+        // A unique first mention in root is not the current-ontology fallback, despite the same target.
+        assertEquals(Optional.of(IMPORT_CLOSURE), finding.getPlacementMethod());
         org.mockito.Mockito.verifyNoInteractions(observed);
     }
 
@@ -399,6 +529,21 @@ public class MissingDeclarationChecker_TestCase {
         // The check reads only. Nothing is added, and in particular the declarations it
         // reports as missing are not quietly supplied.
         assertEquals(before, axiomsByOntology(leaf));
+    }
+
+    private static OWLOntology ambiguousMentions(String entityIri, String ownerIri) throws Exception {
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        OWLDataFactory factory = manager.getOWLDataFactory();
+        OWLOntology root = manager.createOntology(IRI.create("http://example.org/root"));
+        OWLOntology owner = manager.createOntology(IRI.create(ownerIri));
+        manager.applyChange(new AddImport(root, factory.getOWLImportsDeclaration(owner.getOntologyID().getOntologyIRI().get())));
+        OWLClass entity = factory.getOWLClass(IRI.create(entityIri));
+        for (String name : new String[]{"A", "B"}) {
+            OWLOntology member = manager.createOntology(IRI.create("http://example.org/" + name));
+            manager.applyChange(new AddImport(root, factory.getOWLImportsDeclaration(member.getOntologyID().getOntologyIRI().get())));
+            manager.addAxiom(member, factory.getOWLSubClassOfAxiom(entity, factory.getOWLThing()));
+        }
+        return root;
     }
 
     private static Map<OWLOntology, Set<OWLAxiom>> axiomsByOntology(OWLOntology root) {

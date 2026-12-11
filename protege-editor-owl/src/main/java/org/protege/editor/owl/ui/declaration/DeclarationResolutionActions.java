@@ -35,56 +35,78 @@ final class DeclarationResolutionActions {
 
     private static final Logger logger = LoggerFactory.getLogger(DeclarationResolutionActions.class);
 
+    /** A per-entity skip differs from closing the dialog and cancelling the batch. */
+    static final class DestinationChoice {
+        enum Action { USE, SKIP, CANCEL }
+
+        final Action action;
+        final OWLOntology target;
+
+        private DestinationChoice(Action action, OWLOntology target) {
+            this.action = action;
+            this.target = target;
+        }
+
+        static DestinationChoice use(OWLOntology target) {
+            return new DestinationChoice(Action.USE, java.util.Objects.requireNonNull(target));
+        }
+
+        static DestinationChoice skip() {
+            return new DestinationChoice(Action.SKIP, null);
+        }
+
+        static DestinationChoice cancel() {
+            return new DestinationChoice(Action.CANCEL, null);
+        }
+    }
+
     interface Interaction {
-        OWLOntology chooseMissingTarget(OWLEntity entity, List<OWLOntology> ontologies,
-                                        Optional<OWLOntologyID> suggested, int index, int total);
-        OWLOntology chooseMisplacedTarget(OWLEntity entity, List<OWLOntology> ontologies,
-                                          Optional<OWLOntologyID> suggested, int index, int total);
+        DestinationChoice chooseMissingTarget(OWLEntity entity, List<OWLOntology> ontologies,
+                                               Optional<OWLOntologyID> suggested, int index, int total);
+        DestinationChoice chooseMisplacedTarget(OWLEntity entity, List<OWLOntology> ontologies,
+                                                 Optional<OWLOntologyID> suggested, int index, int total);
         boolean confirm(DeclarationResolutionPlanner.Plan plan);
+        void showInformation(String message);
         void showError(String message);
     }
 
     private final OWLModelManager modelManager;
     private final OWLOntologyManager ontologyManager;
     private final OWLOntology root;
-    private final JList<?> list;
-    private final Consumer<List<Object>> display;
+    private final JTable table;
+    private final DeclarationCheckTableModel tableModel;
+    private final Consumer<DeclarationCheckTableModel.ReportData> display;
     private final Interaction interaction;
-    private final JButton selected = new JButton("Resolve selected…");
-    private final JButton all = new JButton("Resolve all…");
-    private final JButton acceptAll = new JButton("Accept and resolve all…");
-    private final JButton refresh = new JButton("Refresh");
+    private final JButton selected = new JButton("Manually fix…");
+    private final JButton acceptSelected = new JButton("Apply suggested fixes…");
+    private final JButton refresh = new JButton("Rerun check");
     private final JLabel progress = new JLabel();
     private final JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEADING));
     private final AtomicLong revision = new AtomicLong();
     private final OWLOntologyChangeListener changeListener = changes -> revision.incrementAndGet();
-    private boolean hasFindings;
     private boolean disposed;
     private SwingWorker<?, ?> worker;
 
-    DeclarationResolutionActions(OWLModelManager modelManager, OWLOntology root, JList<?> list,
-                                 Consumer<List<Object>> display, Interaction interaction) {
+    DeclarationResolutionActions(OWLModelManager modelManager, OWLOntology root, JTable table,
+                                 Consumer<DeclarationCheckTableModel.ReportData> display, Interaction interaction) {
         this.modelManager = modelManager;
         this.ontologyManager = modelManager.getOWLOntologyManager();
         this.root = root;
-        this.list = list;
+        this.table = table;
+        this.tableModel = (DeclarationCheckTableModel) table.getModel();
         this.display = display;
         this.interaction = interaction;
         ontologyManager.addOntologyChangeListener(changeListener);
-        selected.setToolTipText("Resolve the selected findings; use Ctrl/Command or Shift to select multiple rows.");
-        all.setToolTipText("Preview repairs for all findings in this report.");
-        acceptAll.setToolTipText("Use all suggested ontology locations and go straight to the repair preview.");
-        selected.addActionListener(event -> resolve(false, false));
-        all.addActionListener(event -> resolve(true, false));
-        acceptAll.addActionListener(event -> resolve(true, true));
+        selected.setToolTipText("Choose destinations for selected issues.");
+        acceptSelected.setToolTipText("Preview the suggested fixes for selected issues.");
+        selected.addActionListener(event -> resolve(false));
+        acceptSelected.addActionListener(event -> resolve(true));
         refresh.addActionListener(event -> refresh());
+        toolbar.add(acceptSelected);
         toolbar.add(selected);
-        toolbar.add(all);
-        toolbar.add(acceptAll);
         toolbar.add(refresh);
         toolbar.add(progress);
-        list.addListSelectionListener(event -> updateEnabled());
-        hasFindings = !selectFindings(true).isEmpty();
+        table.getSelectionModel().addListSelectionListener(event -> updateEnabled());
         updateEnabled();
     }
 
@@ -97,46 +119,31 @@ final class DeclarationResolutionActions {
     }
 
     void dispose() {
+        if (disposed) {
+            return;
+        }
         disposed = true;
         ontologyManager.removeOntologyChangeListener(changeListener);
         if (worker != null) {
             worker.cancel(false);
         }
+        updateEnabled();
     }
 
-    private List<Object> selectFindings(boolean everyRow) {
-        List<?> values;
-        if (everyRow) {
-            List<Object> rows = new ArrayList<>();
-            for (int i = 0; i < list.getModel().getSize(); i++) {
-                rows.add(list.getModel().getElementAt(i));
-            }
-            values = rows;
-        } else {
-            values = list.getSelectedValuesList();
-        }
+    private List<Object> selectFindings() {
         List<Object> findings = new ArrayList<>();
-        for (Object value : values) {
-            if (value instanceof DeclarationCheckReportPanel.FindingRow) {
-                findings.add(((DeclarationCheckReportPanel.FindingRow) value).getFinding());
-            }
+        for (int viewRow : table.getSelectedRows()) {
+            findings.add(tableModel.row(table.convertRowIndexToModel(viewRow)).finding);
         }
         return findings;
     }
 
     private void updateEnabled() {
-        boolean selectedFinding = false;
-        // No full-list scan on selection changes, even when the report has thousands of rows.
-        for (int index : list.getSelectedIndices()) {
-            if (list.getModel().getElementAt(index) instanceof DeclarationCheckReportPanel.FindingRow) {
-                selectedFinding = true;
-                break;
-            }
-        }
-        selected.setEnabled(!disposed && !isBusy() && selectedFinding);
-        all.setEnabled(!disposed && !isBusy() && hasFindings);
-        acceptAll.setEnabled(!disposed && !isBusy() && hasFindings);
+        selected.setEnabled(!disposed && !isBusy() && !table.getSelectionModel().isSelectionEmpty());
+        acceptSelected.setEnabled(selected.isEnabled());
         refresh.setEnabled(!disposed && !isBusy());
+        table.setEnabled(!disposed && !isBusy());
+        table.getTableHeader().setEnabled(!disposed && !isBusy());
     }
 
     private void requireCurrentRoot() {
@@ -154,15 +161,15 @@ final class DeclarationResolutionActions {
         }
     }
 
-    private void resolve(boolean everyRow, boolean acceptSuggestions) {
-        if (isBusy() || disposed) {
+    private void resolve(boolean acceptSuggestions) {
+        if (isBusy() || disposed || table.getSelectionModel().isSelectionEmpty()) {
             return;
         }
         try {
             requireCurrentRoot();
             List<MissingDeclarationFinding> missing = new ArrayList<>();
             List<MisplacedDeclarationFinding> misplaced = new ArrayList<>();
-            for (Object finding : selectFindings(everyRow)) {
+            for (Object finding : selectFindings()) {
                 if (finding instanceof MissingDeclarationFinding) {
                     missing.add((MissingDeclarationFinding) finding);
                 } else if (finding instanceof MisplacedDeclarationFinding) {
@@ -208,13 +215,13 @@ final class DeclarationResolutionActions {
                                                       Map<OWLOntologyID, OWLOntology> editable) {
         if (suggestion == null || !suggestion.isPresent()) {
             throw new IllegalStateException("No unique suggested ontology for " + entity.getIRI()
-                    + ". Use Resolve all… to choose its destination. No repairs were applied.");
+                    + ". Use \"Manually fix…\" to select a destination. No repairs were applied.");
         }
         OWLOntology target = editable.get(suggestion.get());
         if (target == null) {
             throw new IllegalStateException("The suggested ontology for " + entity.getIRI()
                     + " is not editable or is no longer in the import closure. "
-                    + "Use Resolve all… to choose its destination. No repairs were applied.");
+                    + "Use \"Manually fix…\" to select a destination. No repairs were applied.");
         }
         return target;
     }
@@ -230,28 +237,43 @@ final class DeclarationResolutionActions {
         choices.sort(Comparator.comparing(ontology -> OntologyIdFormat.format(ontology.getOntologyID())));
         choices = Collections.unmodifiableList(choices);
         Map<OWLEntity, OWLOntology> targets = new LinkedHashMap<>();
+        List<MissingDeclarationFinding> chosenMissing = new ArrayList<>();
+        List<MisplacedDeclarationFinding> chosenMisplaced = new ArrayList<>();
+        int index = 0;
         for (MissingDeclarationFinding finding : missing) {
             OWLEntity entity = finding.getEntity();
-            OWLOntology target = interaction.chooseMissingTarget(entity, choices, finding.getPlacementOntology(),
-                    targets.size() + 1, missing.size());
-            if (target == null) {
-                return; // Cancellation abandons the whole batch, including earlier choices.
+            DestinationChoice choice = interaction.chooseMissingTarget(entity, choices, finding.getPlacementOntology(),
+                    ++index, missing.size());
+            if (choice.action == DestinationChoice.Action.CANCEL) {
+                return; // Closing a destination dialog still abandons the batch.
             }
             requireRevision(expected);
-            targets.put(entity, target);
+            if (choice.action == DestinationChoice.Action.SKIP) {
+                continue;
+            }
+            targets.put(entity, choice.target);
+            chosenMissing.add(finding);
         }
-        int index = 0;
+        index = 0;
         for (MisplacedDeclarationFinding finding : misplaced) {
             OWLEntity entity = finding.getEntity();
-            OWLOntology target = interaction.chooseMisplacedTarget(entity, choices,
+            DestinationChoice choice = interaction.chooseMisplacedTarget(entity, choices,
                     Optional.of(finding.getOwningOntology()), ++index, misplaced.size());
-            if (target == null) {
-                return; // No changes, including missing declarations, are applied until every choice is made.
+            if (choice.action == DestinationChoice.Action.CANCEL) {
+                return;
             }
             requireRevision(expected);
-            targets.put(entity, target);
+            if (choice.action == DestinationChoice.Action.SKIP) {
+                continue;
+            }
+            targets.put(entity, choice.target);
+            chosenMisplaced.add(finding);
         }
-        preparePlan(missing, misplaced, editable, targets, expected);
+        if (!chosenMissing.isEmpty() || !chosenMisplaced.isEmpty()) {
+            preparePlan(chosenMissing, chosenMisplaced, editable, targets, expected);
+        } else {
+            interaction.showInformation("All selected issues were skipped. No changes were made.");
+        }
     }
 
     private void preparePlan(List<MissingDeclarationFinding> missing,
@@ -306,8 +328,7 @@ final class DeclarationResolutionActions {
                 rows -> {
                     requireRevision(expected);
                     display.accept(rows);
-                    hasFindings = rows.stream().anyMatch(DeclarationCheckReportPanel.FindingRow.class::isInstance);
-                    list.clearSelection();
+                    table.clearSelection();
                 }, "Refreshing report…");
     }
 

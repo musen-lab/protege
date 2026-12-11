@@ -302,11 +302,13 @@ public class DeclarationResolutionPlanner_TestCase {
 
     @Test
     public void shouldRejectAStoredPlacementAfterTheImportGraphChangesWithoutChangingMentions() throws Exception {
+        // Keep this fixture independent of IRI/OBO ownership so the import graph changes the destination.
+        entity = factory.getOWLClass(IRI.create("urn:no-known-owner"));
         OWLOntology sibling = imported("http://example.org/sibling");
         manager.addAxiom(owner, factory.getOWLSubClassOfAxiom(entity, factory.getOWLThing()));
         manager.addAxiom(sibling, factory.getOWLSubClassOfAxiom(entity, factory.getOWLThing()));
         MissingDeclarationFinding before = check().getMissing().getFindings().get(0);
-        assertFalse(before.getPlacementOntology().isPresent());
+        assertEquals(java.util.Optional.of(root.getOntologyID()), before.getPlacementOntology());
         manager.applyChange(new AddImport(sibling, factory.getOWLImportsDeclaration(
                 owner.getOntologyID().getOntologyIRI().get())));
         MissingDeclarationFinding after = check().getMissing().getFindings().get(0);
