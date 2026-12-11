@@ -4,7 +4,6 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.OptBoolean;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.Test;
-import org.protege.ai.api.ToolNullable;
 
 import java.util.List;
 
@@ -13,7 +12,7 @@ import static org.junit.Assert.*;
 public class AgentToolInputContractTest {
     private final ObjectMapper jsonMapper = ToolJsonConfiguration.createJsonMapper();
     private final ToolJsonCodec jsonCodec = new ToolJsonCodec(jsonMapper.reader(), jsonMapper.writer());
-    private final AgentToolInputContract.Factory inputs = new AgentToolInputContract.Factory(jsonMapper);
+    private final AgentToolInputContractFactory inputs = new AgentToolInputContractFactory(jsonMapper);
     public record Text(String value) {}
     public record Count(int value) {
         static int constructed;
@@ -22,7 +21,7 @@ public class AgentToolInputContractTest {
     public record Child(@JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "3") int count) {}
     public record Defaults(
             @JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "[{}]") List<Child> values,
-            @JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "\"fallback\"") @ToolNullable String note) {}
+            @JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "\"fallback\"") String note) {}
     public record InvalidDefault(
             @JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "\"not-a-number\"") int value) {}
     public record RecursiveDefault(
@@ -39,11 +38,11 @@ public class AgentToolInputContractTest {
         var processor = new AgentToolInputProcessor(jsonCodec);
         var text = inputs.forType(Text.class);
         var number = inputs.forType(Count.class);
-        assertSame(Text.class, text.inputType());
-        assertSame(Count.class, number.inputType());
+        assertSame(Text.class, text.getInputType());
+        assertSame(Count.class, number.getInputType());
         var mapper = new ObjectMapper();
-        assertEquals("string", mapper.readTree(text.schemaJson()).at("/properties/value/type").asText());
-        assertEquals("integer", mapper.readTree(number.schemaJson()).at("/properties/value/type").asText());
+        assertEquals("string", mapper.readTree(text.getInputSchema()).at("/properties/value/type").asText());
+        assertEquals("integer", mapper.readTree(number.getInputSchema()).at("/properties/value/type").asText());
         assertEquals(new Text("Pizza"), processor.process("{\"value\":\"Pizza\"}", text));
         assertEquals(7, processor.process("{\"value\":7}", number).value());
         assertThrows(InvalidToolArgumentsException.class, () -> processor.process("{\"value\":7}", text));
@@ -52,21 +51,21 @@ public class AgentToolInputContractTest {
     }
 
     @Test
-    public void sharedContractKeepsNestedDefaultsFreshAcrossCallsAndProcessors() throws Exception {
+    public void sharedContractDoesNotInsertDefaultsAcrossCallsAndProcessors() throws Exception {
         var contract = inputs.forType(Defaults.class);
         var codec = jsonCodec;
         var first = new AgentToolInputProcessor(codec);
         var second = new AgentToolInputProcessor(codec);
-        String description = contract.schemaJson();
-        var value = first.process("{}", contract);
-        assertEquals(List.of(new Child(3)), value.values());
-        assertEquals("fallback", value.note());
+        String description = contract.getInputSchema();
+        var value = first.process("{\"values\":[{\"count\":9}],\"note\":\"supplied\"}", contract);
+        assertEquals(List.of(new Child(9)), value.values());
+        assertEquals("supplied", value.note());
         value.values().clear();
-        assertEquals(new Defaults(List.of(new Child(3)), "fallback"), second.process("{}", contract));
-        assertNull(first.process("{\"note\":null}", contract).note());
+        assertEquals(new Defaults(null, null), second.process("{}", contract));
+        assertThrows(InvalidToolArgumentsException.class, () -> first.process("{\"note\":null}", contract));
         assertThrows(InvalidToolArgumentsException.class, () -> first.process("{\"values\":null}", contract));
-        assertEquals(new Defaults(List.of(new Child(3)), "fallback"), first.process("{}", contract));
-        assertEquals(description, contract.schemaJson());
+        assertEquals(new Defaults(null, null), first.process("{}", contract));
+        assertEquals(description, contract.getInputSchema());
     }
 
     @Test
@@ -78,7 +77,7 @@ public class AgentToolInputContractTest {
         first.values().clear();
         assertThrows(InvalidToolArgumentsException.class, () -> processor.process("{\"value\":null}", text));
         assertEquals(new Text("Pizza"), processor.process("{\"value\":\"Pizza\"}", text));
-        assertEquals(new Defaults(List.of(new Child(3)), "fallback"), processor.process("{}", defaults));
+        assertEquals(new Defaults(null, null), processor.process("{}", defaults));
     }
 
     @Test
@@ -96,9 +95,27 @@ public class AgentToolInputContractTest {
     }
 
     @Test
-    public void invalidOrRecursivelyExpandingDefaultsFailDuringPreparation() {
-        assertThrows(IllegalArgumentException.class, () -> inputs.forType(InvalidDefault.class));
-        assertThrows(IllegalArgumentException.class, () -> inputs.forType(RecursiveDefault.class));
+    public void invalidAndRecursiveDefaultAnnotationsDoNotPreventPreparationOrChangeValidation() throws Exception {
+        var invalid = inputs.forType(InvalidDefault.class);
+        assertFalse(jsonMapper.readTree(invalid.getInputSchema()).at("/properties/value").has("default"));
+        assertTrue(invalid.validate(jsonMapper.readTree("{\"value\":8}")).isEmpty());
+        assertFalse(invalid.validate(jsonMapper.readTree("{\"value\":\"wrong\"}")).isEmpty());
+        var contract = inputs.forType(RecursiveDefault.class);
+        var input = jsonMapper.readTree("{}");
+        assertTrue(contract.validate(input).isEmpty());
+        assertEquals("{}", input.toString());
+        assertEquals(new RecursiveDefault(null), new AgentToolInputProcessor(jsonCodec).process("{}", contract));
+    }
+
+    @Test
+    public void absentPrimitiveDefaultsDoNotBypassTheExistingStrictBindingPolicy() throws Exception {
+        var contract = inputs.forType(Child.class);
+        var input = jsonMapper.readTree("{}");
+        assertTrue(contract.validate(input).isEmpty());
+        assertEquals("{}", input.toString());
+        var processor = new AgentToolInputProcessor(jsonCodec);
+        assertThrows(InvalidToolArgumentsException.class, () -> processor.process("{}", contract));
+        assertEquals(new Child(8), processor.process("{\"count\":8}", contract));
     }
 
     @Test
@@ -130,11 +147,11 @@ public class AgentToolInputContractTest {
         try {
             thread.setContextClassLoader(new ClassLoader(null) {});
             var localMapper = ToolJsonConfiguration.createJsonMapper();
-            var factory = new AgentToolInputContract.Factory(localMapper);
+            var factory = new AgentToolInputContractFactory(localMapper);
             var localCodec = new ToolJsonCodec(localMapper.reader(), localMapper.writer());
             var contract = factory.forType(Defaults.class);
             var processor = new AgentToolInputProcessor(localCodec);
-            assertEquals(new Defaults(List.of(new Child(3)), "fallback"), processor.process("{}", contract));
+            assertEquals(new Defaults(null, null), processor.process("{}", contract));
         } finally {
             thread.setContextClassLoader(previous);
         }

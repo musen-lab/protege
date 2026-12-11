@@ -22,7 +22,7 @@ import static org.junit.Assert.*;
 public class AgentToolSchemaTest {
     private final ObjectMapper jsonMapper = ToolJsonConfiguration.createJsonMapper();
     private final ToolJsonCodec jsonCodec = new ToolJsonCodec(jsonMapper.reader(), jsonMapper.writer());
-    private final AgentToolInputContract.Factory inputs = new AgentToolInputContract.Factory(jsonMapper);
+    private final AgentToolInputContractFactory inputs = new AgentToolInputContractFactory(jsonMapper);
     private final ObjectMapper mapper = new ObjectMapper();
     private final JsonSchemaFactory validator = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012);
 
@@ -39,7 +39,8 @@ public class AgentToolSchemaTest {
 
     private JsonSchema checkedSchema(String json) throws Exception {
         JsonNode schema = mapper.readTree(json);
-        var meta = validator.getSchema(SchemaLocation.of(schema.get("$schema").asText()));
+        assertFalse(schema.has("$schema"));
+        var meta = validator.getSchema(SchemaLocation.of("https://json-schema.org/draft/2020-12/schema"));
         assertTrue(meta.validate(schema).toString(), meta.validate(schema).isEmpty());
         return validator.getSchema(schema);
     }
@@ -117,11 +118,21 @@ public class AgentToolSchemaTest {
     public enum AmbiguousEnum { @JsonProperty("same") FIRST, @JsonProperty("same") SECOND }
 
     @Test
+    public void defaultAnnotationOnAnImplicitlyRequiredFieldIsIgnored() throws Exception {
+        var contract = new AgentToolInputContractFactory(ToolJsonConfiguration.createJsonMapper())
+                .forType(UnappliedDefault.class);
+        var mapper = new ObjectMapper();
+        assertFalse(mapper.readTree(contract.getInputSchema()).at("/properties/scope").has("default"));
+        assertFalse(contract.validate(mapper.readTree("{}")).isEmpty());
+        assertTrue(contract.validate(mapper.readTree("{\"scope\":\"ALL\"}")).isEmpty());
+    }
+
+    @Test
     public void unsupportedInputsAreRejected() {
         assertThrows(IllegalArgumentException.class,
                 () -> schema(UnsupportedNested.class));
         for (Class<?> type : List.of(RawCollection.class, DynamicValue.class,
-                Map.class, List.class, byte[].class, char[].class, UnappliedDefault.class, CustomValue.class,
+                Map.class, List.class, byte[].class, char[].class, CustomValue.class,
                 EmptyEnum.class, AmbiguousEnum.class, int.class, TextNode.class, Object.class)) {
             assertThrows(type.getName(), IllegalArgumentException.class,
                     () -> schema(type));

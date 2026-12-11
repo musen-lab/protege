@@ -1,26 +1,21 @@
 package org.protege.ai.api;
 
-import java.util.Objects;
+import static com.google.common.base.Preconditions.checkNotNull;
 
-/**
- * Legacy exception retained for existing callers. New tools return
- * AgentToolResult.Failed for expected problems instead.
- *
- * @deprecated Return AgentToolResult.Failed for expected execution problems.
- */
-@Deprecated
-public final class AgentToolException extends Exception {
-    private final String code;
+public class AgentToolException extends Exception {
 
-    public AgentToolException(String code, String message) {
-        super(Objects.requireNonNull(message));
-        this.code = Objects.requireNonNull(code);
-        if (code.isBlank() || message.isBlank()) {
-            throw new IllegalArgumentException("Tool error code and message must not be blank");
-        }
+    private final String errorCode;
+
+    public AgentToolException(ErrorCode errorCode, String message) {
+        this(errorCode.name(), message);
     }
 
-    public String code() {
-        return code;
+    public AgentToolException(String errorCode, String message) {
+        super(checkNotNull(message));
+        this.errorCode = checkNotNull(errorCode);
+    }
+
+    public String getErrorCode() {
+        return errorCode;
     }
 }

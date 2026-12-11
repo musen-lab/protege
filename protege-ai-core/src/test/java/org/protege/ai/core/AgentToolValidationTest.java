@@ -4,7 +4,6 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.OptBoolean;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.Test;
-import org.protege.ai.api.ToolNullable;
 
 import java.util.List;
 
@@ -13,38 +12,68 @@ import static org.junit.Assert.*;
 public class AgentToolValidationTest {
     private final ObjectMapper jsonMapper = ToolJsonConfiguration.createJsonMapper();
     private final ToolJsonCodec jsonCodec = new ToolJsonCodec(jsonMapper.reader(), jsonMapper.writer());
-    private final AgentToolInputContract.Factory inputs = new AgentToolInputContract.Factory(jsonMapper);
+    private final AgentToolInputContractFactory inputs = new AgentToolInputContractFactory(jsonMapper);
     public enum Scope { DIRECT, ALL }
     public record Search(String label,
                          @JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "\"ALL\"") Scope scope,
-                         @JsonProperty(isRequired = OptBoolean.FALSE) @ToolNullable String note) {}
+                         @JsonProperty(isRequired = OptBoolean.FALSE) String note) {}
     public record RequiredDefault(@JsonProperty(isRequired = OptBoolean.TRUE, defaultValue = "\"ALL\"") Scope scope) {}
     public record OptionalWithoutValue(@JsonProperty(isRequired = OptBoolean.FALSE) String text) {}
+    public record OptionalPrimitive(@JsonProperty(isRequired = OptBoolean.FALSE) int count) {}
     public record BadJson(@JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "ALL") Scope scope) {}
     public record BadEnum(@JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "\"WRONG\"") Scope scope) {}
     public record BadNull(@JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "null") String text) {}
     public record BadNumber(@JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "2147483648") int count) {}
-    public record NullablePrimitive(@ToolNullable int count) {}
     public record RecursiveDefault(@JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "{}") RecursiveDefault next) {}
 
     @Test
     public void rejectsInvalidDeclarationsWhenPreparingAnInputContract() {
-        for (Class<? extends Record> input : List.<Class<? extends Record>>of(RequiredDefault.class,
-                OptionalWithoutValue.class, BadJson.class, BadEnum.class, BadNull.class, BadNumber.class,
-                NullablePrimitive.class, RecursiveDefault.class)) {
-            assertThrows(input.getName(), IllegalArgumentException.class, () -> inputs.forType(input));
-        }
         assertThrows(NullPointerException.class, () -> inputs.forType(null));
         assertThrows(IllegalArgumentException.class, () -> inputs.forType(Record.class));
         assertThrows(IllegalArgumentException.class, () -> new AgentToolInputSchemaGenerator(ToolJsonConfiguration.createJsonMapper()).generateInputSchema(String.class));
     }
 
     @Test
-    public void schemasAdvertiseOptionalDefaultAndNullRules() throws Exception {
+    public void schemasKeepOptionalAndNullRulesWithoutAdvertisingDefaultPolicy() throws Exception {
         var schema = new ObjectMapper().readTree(new AgentToolInputSchemaGenerator(ToolJsonConfiguration.createJsonMapper()).generateInputSchema(Search.class));
         assertEquals("[\"label\"]", schema.get("required").toString());
-        assertEquals("ALL", schema.at("/properties/scope/default").asText());
-        assertTrue(schema.at("/properties/note/type").toString().contains("null"));
+        assertFalse(schema.at("/properties/scope").has("default"));
+        assertEquals("string", schema.at("/properties/note/type").asText());
+    }
+
+    @Test
+    public void defaultAnnotationsAreNotCheckedButRequiredAndTypeConstraintsStillApply() throws Exception {
+        for (Class<? extends Record> type : List.<Class<? extends Record>>of(
+                BadJson.class, BadEnum.class, BadNull.class, BadNumber.class, RecursiveDefault.class)) {
+            var contract = inputs.forType(type);
+            var input = jsonMapper.readTree("{}");
+            assertTrue(type.getName(), contract.validate(input).isEmpty());
+            assertEquals("{}", input.toString());
+        }
+        var required = inputs.forType(RequiredDefault.class);
+        assertFalse(required.validate(jsonMapper.readTree("{}")).isEmpty());
+        assertTrue(required.validate(jsonMapper.readTree("{\"scope\":\"ALL\"}")).isEmpty());
+        assertFalse(required.validate(jsonMapper.readTree("{\"scope\":\"WRONG\"}")).isEmpty());
+        assertFalse(inputs.forType(BadNull.class).validate(jsonMapper.readTree("{\"text\":null}")).isEmpty());
+        assertFalse(inputs.forType(BadNumber.class).validate(jsonMapper.readTree("{\"count\":2147483648}")).isEmpty());
+    }
+
+    @Test
+    public void optionalNonnullableFieldsNeedNoDefaultButStillRejectExplicitNull() throws Exception {
+        var contract = inputs.forType(OptionalWithoutValue.class);
+        var input = jsonMapper.readTree("{}");
+        assertTrue(contract.validate(input).isEmpty());
+        assertEquals("{}", input.toString());
+        var processor = new AgentToolInputProcessor(jsonCodec);
+        assertEquals(new OptionalWithoutValue(null), processor.process("{}", contract));
+        assertEquals(new OptionalWithoutValue("supplied"), processor.process("{\"text\":\"supplied\"}", contract));
+        var errors = contract.validate(jsonMapper.readTree("{\"text\":null}"));
+        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("/text")));
+        assertThrows(InvalidToolArgumentsException.class, () -> processor.process("{\"text\":null}", contract));
+        var primitive = inputs.forType(OptionalPrimitive.class);
+        assertTrue(primitive.validate(jsonMapper.readTree("{}")).isEmpty());
+        assertThrows(InvalidToolArgumentsException.class, () -> processor.process("{}", primitive));
+        assertEquals(new OptionalPrimitive(8), processor.process("{\"count\":8}", primitive));
     }
 
     @Test
@@ -54,24 +83,24 @@ public class AgentToolValidationTest {
         try {
             thread.setContextClassLoader(new ClassLoader(null) {});
             var localMapper = ToolJsonConfiguration.createJsonMapper();
-            var factory = new AgentToolInputContract.Factory(localMapper);
+            var factory = new AgentToolInputContractFactory(localMapper);
             var localCodec = new ToolJsonCodec(localMapper.reader(), localMapper.writer());
             var contract = factory.forType(Search.class);
             var processor = new AgentToolInputProcessor(localCodec);
-            assertEquals(new Search("Pizza", Scope.ALL, null), processor.process("{\"label\":\"Pizza\"}", contract));
+            assertEquals(new Search("Pizza", null, null), processor.process("{\"label\":\"Pizza\"}", contract));
         } finally { thread.setContextClassLoader(previous); }
     }
 
     @Test
-    public void appliesDefaultsAndRejectsMalformedOrMismatchedInput() throws Exception {
+    public void leavesDefaultsUnappliedAndRejectsMalformedOrMismatchedInput() throws Exception {
         var contract = inputs.forType(Search.class);
         var processor = new AgentToolInputProcessor(jsonCodec);
-        assertEquals(new Search("Pizza", Scope.ALL, null), processor.process("{\"label\":\"Pizza\"}", contract));
-        assertEquals(new Search("Pizza", Scope.DIRECT, null),
-                processor.process("{\"label\":\"Pizza\",\"scope\":\"DIRECT\",\"note\":null}", contract));
+        assertEquals(new Search("Pizza", null, null), processor.process("{\"label\":\"Pizza\"}", contract));
+        assertEquals(new Search("Pizza", Scope.DIRECT, "supplied"),
+                processor.process("{\"label\":\"Pizza\",\"scope\":\"DIRECT\",\"note\":\"supplied\"}", contract));
         assertThrows(InvalidToolArgumentsException.class, () -> processor.process(null, contract));
         for (String input : List.of("", "not json", "null", "{}", "{\"label\":null}",
-                "{\"label\":42}", "{\"label\":\"Pizza\",\"scope\":null}",
+                "{\"label\":42}", "{\"label\":\"Pizza\",\"scope\":null}", "{\"label\":\"Pizza\",\"note\":null}",
                 "{\"label\":\"Pizza\",\"scope\":\"WRONG\"}", "{\"label\":\"Pizza\",\"extra\":true}",
                 "{\"label\":\"Pizza\",\"label\":\"Other\"}", "{\"label\":\"Pizza\"} {}")) {
             assertThrows(input, InvalidToolArgumentsException.class, () -> processor.process(input, contract));
@@ -84,11 +113,14 @@ public class AgentToolValidationTest {
     public record Parent(@JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "[{}]") List<Child> children) {}
 
     @Test
-    public void defaultsAreNotSharedAcrossCalls() throws Exception {
+    public void suppliedCollectionsStayIndependentAndDefaultsStayUnapplied() throws Exception {
         var contract = inputs.forType(Parent.class);
         var processor = new AgentToolInputProcessor(jsonCodec);
-        processor.process("{}", contract).children().clear();
-        assertEquals(List.of(new Child(3)), processor.process("{}", contract).children());
+        processor.process("{\"children\":[{\"count\":9}]}", contract).children().clear();
+        assertNull(processor.process("{}", contract).children());
+        assertEquals(List.of(new Child(5)), processor.process("{\"children\":[{\"count\":5}]}", contract).children());
+        var recursive = inputs.forType(RecursiveDefault.class);
+        assertEquals(new RecursiveDefault(null), processor.process("{}", recursive));
     }
 
     public record Count(int count) {}

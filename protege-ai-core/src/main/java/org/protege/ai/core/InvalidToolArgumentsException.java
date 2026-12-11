@@ -1,8 +1,11 @@
 package org.protege.ai.core;
 
-/** Model JSON could not be validated or converted to the declared input record. */
-public final class InvalidToolArgumentsException extends Exception {
+import org.protege.ai.api.AgentToolException;
+import org.protege.ai.api.ErrorCode;
+
+public class InvalidToolArgumentsException extends AgentToolException {
+
     InvalidToolArgumentsException(String message) {
-        super(message);
+        super(ErrorCode.INVALID_ARGUMENTS, message);
     }
 }

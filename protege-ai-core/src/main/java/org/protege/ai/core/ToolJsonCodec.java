@@ -43,7 +43,7 @@ public final class ToolJsonCodec {
         }
     }
 
-    // The input processor coordinates contract validation/defaults and translates binding errors safely.
+    // The input processor coordinates contract validation and translates binding errors safely.
     JsonNode readTree(String json) throws IOException {
         JsonNode value = reader.forType(JsonNode.class).readValue(json);
         if (value == null || value.isMissingNode()) {

@@ -17,8 +17,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
-/** Loads tools eagerly as an editor-kit hook and owns their per-window lifecycle. */
 public final class AgentToolRegistry extends OWLEditorKitHook implements ToolRegistry {
+
     public static final String ID = "org.protege.ai.core.AgentToolRegistry";
 
     private static final Logger logger = LoggerFactory.getLogger(AgentToolRegistry.class);

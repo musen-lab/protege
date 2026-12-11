@@ -5,7 +5,6 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.junit.Test;
 import org.protege.ai.api.AgentTool;
-import org.protege.ai.api.AgentToolResult;
 import org.protege.ai.core.plugin.AgentToolPlugin;
 import org.slf4j.LoggerFactory;
 
@@ -33,7 +32,7 @@ public class AgentToolRegistryTest {
         public String getName() { return name; }
         public String getDescription() { return description; }
         public Class<Arguments> getInputType() { return input; }
-        public AgentToolResult execute(Arguments input) { throw new AssertionError("Discovery must not execute tools"); }
+        public String execute(Arguments input) { throw new AssertionError("Discovery must not execute tools"); }
         public void initialise() {
             initialized++;
             if (failInitialization) throw new IllegalStateException("Failed to initialize");
@@ -51,7 +50,7 @@ public class AgentToolRegistryTest {
     public void listsAndFindsOwnedToolsWithoutInvokingThem() {
         var tool = new TrackingTool();
         var registry = new AgentToolRegistry(List.of(source("first", tool)));
-        assertEquals(List.of(tool), registry.listTools());
+        assertEquals(List.of(tool.getName()), registry.listTools());
         assertSame(tool, registry.findTool("test_tool").orElseThrow());
         assertTrue(registry.findTool("missing").isEmpty());
         assertEquals(Arguments.class, tool.getInputType());
@@ -146,7 +145,7 @@ public class AgentToolRegistryTest {
         var registry = new AgentToolRegistry(List.of(source("broken", broken), source("working", working)));
         assertEquals(1, broken.disposed);
         assertTrue(registry.findTool(broken.name).isEmpty());
-        assertEquals(List.of(working), registry.listTools());
+        assertEquals(List.of(working.getName()), registry.listTools());
         var duplicate = new TrackingTool();
         assertFalse(registry.register(source("duplicate", duplicate)));
         assertEquals(0, duplicate.initialized);
@@ -161,11 +160,11 @@ public class AgentToolRegistryTest {
             public String getName() { return "java_only"; }
             public String getDescription() { return "Object field in a valid record"; }
             public Class<JavaOnlyArguments> getInputType() { return JavaOnlyArguments.class; }
-            public AgentToolResult execute(JavaOnlyArguments args) { return new AgentToolResult.Success("Completed."); }
+            public String execute(JavaOnlyArguments args) { return "Completed."; }
         };
         var registry = new AgentToolRegistry(List.of(source("java.only", tool)));
         assertSame(tool, registry.findTool("java_only").orElseThrow());
-        assertThrows(IllegalArgumentException.class, () -> new AgentToolInputContract.Factory(ToolJsonConfiguration.createJsonMapper()).forType(JavaOnlyArguments.class));
+        assertThrows(IllegalArgumentException.class, () -> new AgentToolInputContractFactory(ToolJsonConfiguration.createJsonMapper()).forType(JavaOnlyArguments.class));
         assertSame(tool, registry.findTool("java_only").orElseThrow());
         registry.dispose();
     }
@@ -175,7 +174,7 @@ public class AgentToolRegistryTest {
         var broken = new TrackingTool() { public String getName() { throw new IllegalStateException("Broken metadata"); } };
         var working = new TrackingTool();
         var registry = new AgentToolRegistry(List.of(source("broken", broken), source("working", working)));
-        assertEquals(List.of(working), registry.listTools());
+        assertEquals(List.of(working.getName()), registry.listTools());
         assertEquals(1, broken.disposed);
         registry.dispose();
     }

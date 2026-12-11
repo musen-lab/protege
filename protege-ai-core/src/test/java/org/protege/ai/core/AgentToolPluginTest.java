@@ -4,13 +4,11 @@ import org.eclipse.core.runtime.IExtension;
 import org.junit.Test;
 import org.protege.ai.api.AgentTool;
 import org.protege.ai.api.AgentToolFactory;
-import org.protege.ai.api.AgentToolResult;
 import org.protege.ai.core.plugin.AgentToolPlugin;
 import org.protege.editor.core.Disposable;
 import org.protege.editor.core.editorkit.Initializers;
 import org.protege.editor.core.editorkit.plugin.EditorKitHookPluginImpl;
 import org.protege.editor.owl.OWLEditorKit;
-import org.protege.editor.owl.model.OWLModelManager;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -22,13 +20,11 @@ import static org.mockito.Mockito.*;
 
 public class AgentToolPluginTest {
     public record Arguments(String value) {}
-    public record EchoData(String value) {}
     public record UnsupportedArguments(Object value) {}
 
     private OWLEditorKit editorKit() {
         var kit = mock(OWLEditorKit.class);
         when(kit.getId()).thenReturn("OWLEditorKit");
-        when(kit.getOWLModelManager()).thenReturn(mock(OWLModelManager.class));
         Map<Object, Disposable> objects = new HashMap<>();
         when(kit.get(any())).thenAnswer(call -> objects.get(call.getArgument(0)));
         doAnswer(call -> { objects.put(call.getArgument(0), call.getArgument(1)); return null; }).when(kit).put(any(), any());
@@ -58,7 +54,7 @@ public class AgentToolPluginTest {
         public String getDescription() { return "Test tool"; }
         public Class<Arguments> getInputType() { return Arguments.class; }
         public void initialise() { assertNotNull(kit); assertNotNull(action); initialized = true; }
-        public AgentToolResult execute(Arguments input) { return AgentToolResult.success(new EchoData(action.apply(input.value()))); }
+        public String execute(Arguments input) { return action.apply(input.value()); }
         public void dispose() { disposed++; }
     }
 
@@ -102,7 +98,7 @@ public class AgentToolPluginTest {
                 public String getName() { return "java_only"; }
                 public String getDescription() { return "Unsupported JSON field in a valid input record"; }
                 public Class<UnsupportedArguments> getInputType() { return UnsupportedArguments.class; }
-                public AgentToolResult execute(UnsupportedArguments input) { throw new AssertionError("Must not execute"); }
+                public String execute(UnsupportedArguments input) { throw new AssertionError("Must not execute"); }
                 public void initialise() { initialized++; }
                 public void dispose() { disposed++; }
             };
@@ -127,8 +123,7 @@ public class AgentToolPluginTest {
             assertSame(kit, second.kit);
             assertFalse(first.initialized);
             assertFalse(second.initialized);
-            var result = (AgentToolResult.Success) first.execute(new Arguments(" hello "));
-            assertEquals(new EchoData("hello"), result.payload());
+            assertEquals("hello", first.execute(new Arguments(" hello ")));
             first.dispose();
             second.dispose();
         }
@@ -245,7 +240,7 @@ public class AgentToolPluginTest {
             var registry = startRegistry(kit);
             assertEquals(1, JsonUnsupportedFactory.initialized);
             assertEquals(0, JsonUnsupportedFactory.disposed);
-            assertThrows(IllegalArgumentException.class, () -> new AgentToolInputContract.Factory(ToolJsonConfiguration.createJsonMapper()).forType(UnsupportedArguments.class));
+            assertThrows(IllegalArgumentException.class, () -> new AgentToolInputContractFactory(ToolJsonConfiguration.createJsonMapper()).forType(UnsupportedArguments.class));
             assertTrue(registry.findTool("java_only").isPresent());
             kit.dispose();
             assertEquals(1, JsonUnsupportedFactory.disposed);

@@ -6,6 +6,7 @@ import java.util.Objects;
 
 /** Retrieves the registry installed eagerly by the ontology window's registry hook. */
 public final class AgentToolServices {
+
     private AgentToolServices() {}
 
     /**
@@ -24,5 +25,4 @@ public final class AgentToolServices {
         registry.requireAvailable();
         return registry;
     }
-
 }

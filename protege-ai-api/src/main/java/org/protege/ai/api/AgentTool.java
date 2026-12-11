@@ -3,9 +3,11 @@ package org.protege.ai.api;
 import org.protege.editor.core.plugin.ProtegePluginInstance;
 
 /**
- * An operation that accepts a concrete input record and reports a structured outcome.
+ * An operation that accepts a typed input record and returns response text.
+ *
+ * @param <T> the tool's input record type
  */
-public interface AgentTool<I extends Record> extends ProtegePluginInstance {
+public interface AgentTool<T extends Record> extends ProtegePluginInstance {
 
     /** Returns the name callers use to find this tool. It must not be null or blank. */
     String getName();
@@ -14,33 +16,36 @@ public interface AgentTool<I extends Record> extends ProtegePluginInstance {
     String getDescription();
 
     /**
-     * Returns the class of the object passed to execute(); never null.
+     * Returns the class of the input record accepted by this tool; never null.
      *
-     * Use a concrete, non-generic record, such as SearchInput.class. To accept a
-     * list, use a wrapper record with a typed list field rather than List.class.
-     * Fields inside the wrapper may use types such as {@code List<SearchResult>}.
-     * Input fields must be plain Java values, not OWL API objects. Convert IRI strings
-     * and other references to OWL objects inside execute().
+     * <p>Use a concrete, non-generic record, such as {@code SearchInput.class}. To
+     * accept a list, use a wrapper record with a typed list field rather than
+     * {@code List.class}. Fields may use types such as {@code List<SearchResult>}.
+     *
+     * <p>Input fields must be plain Java values, not OWL API objects. Convert IRI
+     * strings and other references to OWL objects inside the operation.
+     *
+     * @return the class of {@code T}, describing the record passed to execution
      */
-    Class<I> getInputType();
+    Class<T> getInputType();
 
     /**
-     * Performs the operation on the calling thread.
+     * Performs the operation on the calling thread and returns its response text.
      *
      * Calls on the same tool may overlap. Keep per-call data separate and protect
      * shared mutable state. Callers must keep slow work off the UI thread and
      * coordinate execution with disposal.
      *
-     * Do not mutate returned wrappers, collections, or OWL change descriptions after
-     * returning them. Referenced ontologies remain live context; returning a change
-     * does not apply it. The tool must state whether its changes are proposed or applied.
+     * <p>The response should describe the actual outcome. If the operation proposes
+     * or applies ontology changes, make that distinction clear. Keep response text
+     * and exception messages safe to show the caller.
      *
-     * @param arguments the input object described by getInputType()
-     * @return Success with a message and optional result record, or Failed for an expected
-     * problem. Messages must be safe to show the model and explain the actual outcome.
-     * @throws Exception for unexpected execution failures; the agent boundary handles these
+     * @param arguments the input record of type {@code T}, described by {@link #getInputType()}
+     * @return the tool's response text
+     * @throws AgentToolException if the tool reports an execution failure; its code
+     * and message describe the problem
      */
-    AgentToolResult<?> execute(I arguments) throws Exception;
+    String execute(T arguments) throws AgentToolException;
 
     /**
      * Starts lifecycle work, such as registering listeners, after metadata validation.
@@ -53,8 +58,7 @@ public interface AgentTool<I extends Record> extends ProtegePluginInstance {
      * @throws Exception if startup fails; the host rejects and disposes the tool
      */
     @Override
-    default void initialise() throws Exception {
-    }
+    default void initialise() throws Exception {}
 
     /**
      * Removes listeners and releases resources owned by this tool.
@@ -67,6 +71,5 @@ public interface AgentTool<I extends Record> extends ProtegePluginInstance {
      * @throws Exception if cleanup fails
      */
     @Override
-    default void dispose() throws Exception {
-    }
+    default void dispose() throws Exception {}
 }

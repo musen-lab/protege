@@ -5,8 +5,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
 import java.util.Objects;
 
-/** Stateless parsing, contract preparation and DTO binding with safe argument errors. */
+/** Stateless JSON parsing, nonmutating contract validation and DTO binding with safe argument errors. */
 public final class AgentToolInputProcessor {
+
     private final ToolJsonCodec codec;
 
     public AgentToolInputProcessor(ToolJsonCodec codec) {
@@ -23,13 +24,13 @@ public final class AgentToolInputProcessor {
             if (value.isMissingNode()) {
                 throw new InvalidToolArgumentsException("Tool arguments must contain a JSON value");
             }
-            var errors = contract.applyDefaultsAndValidate(value);
+            var errors = contract.validate(value);
             if (!errors.isEmpty()) {
                 throw new InvalidToolArgumentsException("Invalid tool arguments: " + String.join("; ", errors));
             }
-            return codec.bind(value, contract.inputType());
+            return codec.bind(value, contract.getInputType());
         } catch (IOException e) {
-            throw new InvalidToolArgumentsException("Arguments must be valid JSON matching the tool's declared input record");
+            throw new InvalidToolArgumentsException("Arguments must be valid JSON matching the tool's declared input schema");
         }
     }
 }

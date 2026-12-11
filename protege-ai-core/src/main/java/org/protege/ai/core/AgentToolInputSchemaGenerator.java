@@ -4,12 +4,14 @@ import com.fasterxml.jackson.annotation.JsonClassDescription;
 import com.fasterxml.jackson.annotation.JacksonAnnotationsInside;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
+import com.fasterxml.jackson.annotation.OptBoolean;
 import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.JsonSerializable;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.introspect.BeanPropertyDefinition;
 import com.github.victools.jsonschema.generator.CustomDefinition;
 import com.github.victools.jsonschema.generator.MethodScope;
+import com.github.victools.jsonschema.generator.MemberScope;
 import com.github.victools.jsonschema.generator.Option;
 import com.github.victools.jsonschema.generator.OptionPreset;
 import com.github.victools.jsonschema.generator.SchemaGenerator;
@@ -48,23 +50,15 @@ final class AgentToolInputSchemaGenerator {
     private final ObjectMapper mapper;
     private final SchemaGenerator generator;
 
-    /** The supplied mapper must be configured before construction and remain unchanged during use. */
     AgentToolInputSchemaGenerator(ObjectMapper mapper) {
         this.mapper = Objects.requireNonNull(mapper, "JSON mapper must not be null");
         var config = new SchemaGeneratorConfigBuilder(mapper, SchemaVersion.DRAFT_2020_12, OptionPreset.PLAIN_JSON)
                 .with(new JacksonModule())
                 .with(Option.GETTER_METHODS, Option.NONSTATIC_NONVOID_NONGETTER_METHODS,
                         Option.FIELDS_DERIVED_FROM_ARGUMENTFREE_METHODS,
-                        Option.NULLABLE_ARRAY_ITEMS_ALLOWED,
                         Option.FORBIDDEN_ADDITIONAL_PROPERTIES_BY_DEFAULT);
-        config.forFields().withRequiredCheck(AgentToolInputAnnotationPolicy::required)
-                .withCustomDefinitionProvider(AgentToolInputAnnotationPolicy::collectionSchema)
-                .withNullableCheck(AgentToolInputAnnotationPolicy::nullable)
-                .withDefaultResolver(field -> AgentToolInputAnnotationPolicy.defaultValue(field, mapper));
-        config.forMethods().withRequiredCheck(AgentToolInputAnnotationPolicy::required)
-                .withCustomDefinitionProvider(AgentToolInputAnnotationPolicy::collectionSchema)
-                .withNullableCheck(AgentToolInputAnnotationPolicy::nullable)
-                .withDefaultResolver(method -> AgentToolInputAnnotationPolicy.defaultValue(method, mapper))
+        config.forFields().withRequiredCheck(AgentToolInputSchemaGenerator::isRequired);
+        config.forMethods().withRequiredCheck(AgentToolInputSchemaGenerator::isRequired)
                 .withIgnoreCheck(method -> getterProperty(method).isEmpty())
                 .withPropertyNameOverrideResolver(method -> getterProperty(method)
                         .map(BeanPropertyDefinition::getName).orElse(null));
@@ -95,6 +89,26 @@ final class AgentToolInputSchemaGenerator {
         generator = new SchemaGenerator(config.build());
     }
 
+    /** Generates a concrete, non-generic input record's schema. */
+    String generateInputSchema(Class<?> type) {
+        Objects.requireNonNull(type, "Schema type must not be null");
+        if (!type.isRecord()) {
+            throw unsupported("tool input must be a concrete record: " + type.getName());
+        }
+        if (type.getTypeParameters().length != 0) {
+            throw unsupported("generic root " + type.getName() + "; use a concrete wrapper class");
+        }
+        checkType(mapper.constructType(type), new HashSet<>());
+        var inputSchema = generator.generateSchema(type);
+        inputSchema.remove("$schema");
+        return inputSchema.toString();
+    }
+
+    private static boolean isRequired(MemberScope<?, ?> member) {
+        JsonProperty property = member.getAnnotationConsideringFieldAndGetter(JsonProperty.class);
+        return property == null || property.isRequired() != OptBoolean.FALSE;
+    }
+
     private Optional<BeanPropertyDefinition> getterProperty(MethodScope method) {
         var type = mapper.constructType(method.getDeclaringType().getErasedType());
         return mapper.getSerializationConfig().introspect(type).findProperties().stream()
@@ -120,19 +134,6 @@ final class AgentToolInputSchemaGenerator {
             return upper.negate();
         }
         return upper.negate().subtract(BigDecimal.ONE);
-    }
-
-    /** Generates a concrete, non-generic input record's schema; OWL types are rejected, including nested fields. */
-    public String generateInputSchema(Class<?> type) {
-        Objects.requireNonNull(type, "Schema type must not be null");
-        if (!type.isRecord()) {
-            throw unsupported("tool input must be a concrete record: " + type.getName());
-        }
-        if (type.getTypeParameters().length != 0) {
-            throw unsupported("generic root " + type.getName() + "; use a concrete wrapper class");
-        }
-        checkType(mapper.constructType(type), new HashSet<>());
-        return generator.generateSchema(type).toString();
     }
 
     private void checkType(JavaType type, Set<JavaType> checked) {

@@ -17,7 +17,7 @@ import static org.junit.Assert.*;
 public class AgentToolInputSchemaGeneratorTest {
     private final ObjectMapper jsonMapper = ToolJsonConfiguration.createJsonMapper();
     private final ToolJsonCodec jsonCodec = new ToolJsonCodec(jsonMapper.reader(), jsonMapper.writer());
-    private final AgentToolInputContract.Factory inputs = new AgentToolInputContract.Factory(jsonMapper);
+    private final AgentToolInputContractFactory inputs = new AgentToolInputContractFactory(jsonMapper);
     public enum Scope { DIRECT, ALL }
     public record Arguments(String query, List<String> labels) {}
     public record Empty() {}
@@ -53,7 +53,7 @@ public class AgentToolInputSchemaGeneratorTest {
         var generator = new AgentToolInputSchemaGenerator(ToolJsonConfiguration.createJsonMapper());
         var mapper = new ObjectMapper();
         var json = mapper.readTree(generator.generateInputSchema(Arguments.class));
-        assertEquals("https://json-schema.org/draft/2020-12/schema", json.path("$schema").asText());
+        assertFalse(json.has("$schema"));
         assertEquals("object", json.path("type").asText());
         assertEquals("string", json.at("/properties/query/type").asText());
         assertEquals("array", json.at("/properties/labels/type").asText());
@@ -108,7 +108,7 @@ public class AgentToolInputSchemaGeneratorTest {
     @Test
     public void internalGeneratorOnlyGeneratesInputSchemas() {
         var methods = Arrays.stream(AgentToolInputSchemaGenerator.class.getDeclaredMethods())
-                .filter(method -> Modifier.isPublic(method.getModifiers())).toList();
+                .filter(method -> !Modifier.isPrivate(method.getModifiers())).toList();
         assertEquals(1, methods.size());
         assertEquals("generateInputSchema", methods.getFirst().getName());
     }
