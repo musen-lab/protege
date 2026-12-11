@@ -12,6 +12,7 @@ import com.github.jsonldjava.core.JsonLdError;
 import com.github.jsonldjava.core.JsonLdOptions;
 import com.github.jsonldjava.core.JsonLdProcessor;
 import com.github.jsonldjava.core.RDFDataset;
+import com.github.jsonldjava.core.MemoizedJsonLdCompactor;
 import com.github.jsonldjava.utils.JsonUtils;
 
 import javax.annotation.Nonnull;
@@ -22,10 +23,10 @@ import java.io.Writer;
 import java.util.*;
 
 /**
- * Turns the JSON-LD draft written by OWL API into the final document, and writes it out.
- * The rebuild step preserves RDF meaning while applying literal and type options; the shape step
- * compacts or flattens the result and removes unused prefix declarations. All jsonld-java calls
- * are kept in this class.
+ * Turns RDF datasets into the final JSON-LD document and writes it out.
+ * The conversion applies literal and type options; shaping compacts or flattens the
+ * result and removes unused prefix declarations. The draft rebuild entry point is
+ * retained for compatibility and comparison with older saves.
  */
 public final class JsonLdPostProcessor {
 
@@ -54,17 +55,57 @@ public final class JsonLdPostProcessor {
         try {
             JsonLdOptions toRdf = new JsonLdOptions();
             RDFDataset dataset = (RDFDataset) JsonLdProcessor.toRDF(JsonUtils.fromInputStream(draft), toRdf);
+            return fromDataset(dataset, prefs);
+        } catch (JsonLdError e) {
+            throw new IOException("JSON-LD processing failed: " + e.getMessage(), e);
+        }
+    }
+
+    /** Converts an RDF dataset to expanded JSON-LD, retaining the configured literal/type behavior. */
+    @Nonnull
+    static Object fromDataset(@Nonnull RDFDataset dataset, @Nonnull JsonLdPreferences prefs) throws IOException {
+        try {
             JsonLdOptions fromRdf = new JsonLdOptions();
             fromRdf.setUseNativeTypes(prefs.isUseNativeTypes());
-            fromRdf.setUseRdfType(prefs.isUseRdfType());
+            // Reconstruct lists before selecting rdf:type's representation, as the previous
+            // Rio JSON-LD draft did. Otherwise explicit rdf:List typing prevents @list
+            // reconstruction when useRdfType is enabled.
+            fromRdf.setUseRdfType(false);
             // The parser overload accepts an existing dataset instead of selecting a text parser.
             Object expanded = JsonLdProcessor.fromRDF(dataset, fromRdf, RDFDataset.class::cast);
             if (!prefs.isUseRdfType()) {
                 moveRdfTypeIntoTypeKeyword(expanded);
+            } else {
+                moveTypeKeywordIntoRdfType(expanded);
             }
             return expanded;
         } catch (JsonLdError e) {
             throw new IOException("JSON-LD processing failed: " + e.getMessage(), e);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void moveTypeKeywordIntoRdfType(Object expanded) {
+        if (!(expanded instanceof List)) {
+            return;
+        }
+        for (Object item : (List<?>) expanded) {
+            if (!(item instanceof Map)) {
+                continue;
+            }
+            Map<String, Object> node = (Map<String, Object>) item;
+            Object types = node.remove("@type");
+            if (types instanceof List) {
+                List<Object> values = (List<Object>) node.computeIfAbsent(RDF_TYPE, key -> new ArrayList<>());
+                for (Object type : (List<?>) types) {
+                    Object value = Collections.singletonMap("@id", type);
+                    if (!values.contains(value)) {
+                        values.add(value);
+                    }
+                }
+            }
+            // Only graph nodes have rdf:type properties; a literal's @type is its datatype.
+            moveTypeKeywordIntoRdfType(node.get("@graph"));
         }
     }
 
@@ -305,15 +346,14 @@ public final class JsonLdPostProcessor {
                                 @Nonnull JsonLdPreferences prefs) throws JsonLdError {
         JsonLdOptions options = new JsonLdOptions();
         options.setCompactArrays(prefs.isCompactArrays());
-        Map<String, Object> contextDocument = Collections.singletonMap("@context", context);
         switch (prefs.getDocumentForm()) {
             case EXPANDED:
                 return expanded;
             case FLATTENED:
-                return JsonLdProcessor.flatten(expanded, contextDocument, options);
+                return MemoizedJsonLdCompactor.flatten(expanded, context, options);
             case COMPACTED:
             default:
-                return JsonLdProcessor.compact(expanded, contextDocument, options);
+                return MemoizedJsonLdCompactor.compact(expanded, context, options);
         }
     }
 
