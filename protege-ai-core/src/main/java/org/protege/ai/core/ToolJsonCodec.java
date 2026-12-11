@@ -2,15 +2,22 @@ package org.protege.ai.core;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
+import com.fasterxml.jackson.databind.ObjectWriter;
 
 import java.io.IOException;
 import java.util.Objects;
 
-/** Converts Java DTO instances and JSON without schema policy or OWL-specific conversions. */
+/** Converts Java DTO instances and JSON using injected immutable views, without schema or OWL policy. */
 public final class ToolJsonCodec {
-    private final ObjectMapper writer = ToolJsonConfiguration.createMapper();
-    private final ObjectMapper reader = ToolJsonConfiguration.createInputMapper();
+    private final ObjectWriter writer;
+    private final ObjectReader reader;
+
+    /** Supply views from a fully configured mapper; do not mutate their underlying factory afterward. */
+    public ToolJsonCodec(ObjectReader reader, ObjectWriter writer) {
+        this.reader = Objects.requireNonNull(reader, "JSON reader must not be null");
+        this.writer = Objects.requireNonNull(writer, "JSON writer must not be null");
+    }
 
     /** Serializes ordinary DTOs, including null, using their Jackson annotations. */
     public String serialize(Object value) {
@@ -38,7 +45,7 @@ public final class ToolJsonCodec {
 
     // The input processor coordinates contract validation/defaults and translates binding errors safely.
     JsonNode readTree(String json) throws IOException {
-        JsonNode value = reader.readerFor(JsonNode.class).readValue(json);
+        JsonNode value = reader.forType(JsonNode.class).readValue(json);
         if (value == null || value.isMissingNode()) {
             throw new IOException("JSON must contain a value");
         }
@@ -46,6 +53,6 @@ public final class ToolJsonCodec {
     }
 
     <T> T bind(JsonNode value, Class<T> type) throws IOException {
-        return reader.readerFor(type).readValue(value);
+        return reader.forType(type).readValue(value);
     }
 }

@@ -38,7 +38,7 @@ import java.util.Set;
  * Components use supported plain Java values, not OWL types. This class does not
  * serialize values, describe outputs, execute tools, or require an editor kit.
  */
-public final class AgentToolInputSchemaGenerator {
+final class AgentToolInputSchemaGenerator {
 
     private static final Set<Class<?>> SCALARS = Set.of(String.class, boolean.class, Boolean.class,
             byte.class, Byte.class, short.class, Short.class, int.class, Integer.class,
@@ -48,12 +48,9 @@ public final class AgentToolInputSchemaGenerator {
     private final ObjectMapper mapper;
     private final SchemaGenerator generator;
 
-    public AgentToolInputSchemaGenerator() {
-        this(ToolJsonConfiguration.createInputMapper());
-    }
-
+    /** The supplied mapper must be configured before construction and remain unchanged during use. */
     AgentToolInputSchemaGenerator(ObjectMapper mapper) {
-        this.mapper = mapper;
+        this.mapper = Objects.requireNonNull(mapper, "JSON mapper must not be null");
         var config = new SchemaGeneratorConfigBuilder(mapper, SchemaVersion.DRAFT_2020_12, OptionPreset.PLAIN_JSON)
                 .with(new JacksonModule())
                 .with(Option.GETTER_METHODS, Option.NONSTATIC_NONVOID_NONGETTER_METHODS,

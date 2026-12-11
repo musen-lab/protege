@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.Test;
 import org.protege.ai.api.ToolNullable;
 import org.protege.ai.core.AgentToolInputContract;
+import org.protege.ai.core.ToolJsonConfiguration;
 
 import java.util.List;
 
@@ -15,6 +16,7 @@ import static org.junit.Assert.*;
 
 /** Calls the public contract operation from outside org.protege.ai.core. */
 public class AgentToolInputContractPublicApiTest {
+    private final AgentToolInputContract.Factory inputs = new AgentToolInputContract.Factory(ToolJsonConfiguration.createJsonMapper());
     public record Child(@JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "3") int count) {}
     public record Input(String name,
             @JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "[{}]") List<Child> children,
@@ -24,8 +26,20 @@ public class AgentToolInputContractPublicApiTest {
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Test
+    public void externalClientsObtainSchemaStringsThroughThePublicContract() throws Exception {
+        var contract = inputs.forType(Input.class);
+        String schemaJson = contract.schemaJson();
+        var schema = mapper.readTree(schemaJson);
+        assertSame(Input.class, contract.inputType());
+        assertEquals("https://json-schema.org/draft/2020-12/schema", schema.path("$schema").asText());
+        assertEquals("object", schema.path("type").asText());
+        assertEquals("string", schema.at("/properties/name/type").asText());
+        assertEquals("[\"name\"]", schema.path("required").toString());
+    }
+
+    @Test
     public void publicOperationMutatesTheSuppliedTreeAndReturnsNoErrorsForValidInput() throws Exception {
-        var contract = AgentToolInputContract.forType(Input.class);
+        var contract = inputs.forType(Input.class);
         JsonNode input = mapper.readTree("{\"name\":\"Pizza\"}");
         assertFalse(input.has("children"));
         var errors = contract.applyDefaultsAndValidate(input);
@@ -37,7 +51,7 @@ public class AgentToolInputContractPublicApiTest {
 
     @Test
     public void defaultsRemainAppliedWhenValidationReturnsErrors() throws Exception {
-        var contract = AgentToolInputContract.forType(Input.class);
+        var contract = inputs.forType(Input.class);
         JsonNode input = mapper.readTree("{\"name\":42}");
         var errors = contract.applyDefaultsAndValidate(input);
         assertFalse(errors.isEmpty());
@@ -49,7 +63,7 @@ public class AgentToolInputContractPublicApiTest {
 
     @Test
     public void defaultNodesStayIsolatedAndExplicitNullDoesNotSelectADefault() throws Exception {
-        var contract = AgentToolInputContract.forType(Input.class);
+        var contract = inputs.forType(Input.class);
         String schema = contract.schemaJson();
         JsonNode first = mapper.readTree("{\"name\":\"first\"}");
         assertTrue(contract.applyDefaultsAndValidate(first).isEmpty());
@@ -67,7 +81,7 @@ public class AgentToolInputContractPublicApiTest {
 
     @Test
     public void returnedErrorsRetainTheExistingSortedThreeMessageLimit() {
-        var contract = AgentToolInputContract.forType(RequiredFields.class);
+        var contract = inputs.forType(RequiredFields.class);
         var errors = contract.applyDefaultsAndValidate(mapper.createObjectNode());
         assertEquals(3, errors.size());
         assertEquals(errors.stream().sorted().toList(), errors);

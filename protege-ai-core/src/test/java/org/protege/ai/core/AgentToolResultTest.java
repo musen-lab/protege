@@ -7,6 +7,8 @@ import org.protege.ai.api.AgentToolResult;
 import static org.junit.Assert.*;
 
 public class AgentToolResultTest {
+    private final ObjectMapper jsonMapper = ToolJsonConfiguration.createJsonMapper();
+    private final ToolJsonCodec jsonCodec = new ToolJsonCodec(jsonMapper.reader(), jsonMapper.writer());
     public record SavedFile(String name, long bytes) {}
 
     @Test
@@ -40,7 +42,7 @@ public class AgentToolResultTest {
 
     @Test
     public void codecUsesGenericPayloadForBothOutcomes() throws Exception {
-        var codec = new ToolJsonCodec();
+        var codec = jsonCodec;
         var json = new ObjectMapper();
         var data = new SavedFile("report.txt", 100);
         var result = AgentToolResult.success(data);

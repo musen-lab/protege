@@ -165,7 +165,7 @@ public class AgentToolRegistryTest {
         };
         var registry = new AgentToolRegistry(List.of(source("java.only", tool)));
         assertSame(tool, registry.findTool("java_only").orElseThrow());
-        assertThrows(IllegalArgumentException.class, () -> AgentToolInputContract.forType(JavaOnlyArguments.class));
+        assertThrows(IllegalArgumentException.class, () -> new AgentToolInputContract.Factory(ToolJsonConfiguration.createJsonMapper()).forType(JavaOnlyArguments.class));
         assertSame(tool, registry.findTool("java_only").orElseThrow());
         registry.dispose();
     }

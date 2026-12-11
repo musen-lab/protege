@@ -15,6 +15,9 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class AgentToolInputSchemaGeneratorTest {
+    private final ObjectMapper jsonMapper = ToolJsonConfiguration.createJsonMapper();
+    private final ToolJsonCodec jsonCodec = new ToolJsonCodec(jsonMapper.reader(), jsonMapper.writer());
+    private final AgentToolInputContract.Factory inputs = new AgentToolInputContract.Factory(jsonMapper);
     public enum Scope { DIRECT, ALL }
     public record Arguments(String query, List<String> labels) {}
     public record Empty() {}
@@ -35,7 +38,7 @@ public class AgentToolInputSchemaGeneratorTest {
 
     @Test
     public void rejectsNonRecordRootsWithClearErrors() {
-        var generator = new AgentToolInputSchemaGenerator();
+        var generator = new AgentToolInputSchemaGenerator(ToolJsonConfiguration.createJsonMapper());
         for (Class<?> type : List.of(String.class, Boolean.class, Integer.class, BigInteger.class,
                 BigDecimal.class, Scope.class, CountBean.class, Arguments[].class, int[].class,
                 List.class, Object.class, Record.class, OWLClassExpression.class, int.class)) {
@@ -47,7 +50,7 @@ public class AgentToolInputSchemaGeneratorTest {
 
     @Test
     public void acceptsConcreteAndEmptyRecords() throws Exception {
-        var generator = new AgentToolInputSchemaGenerator();
+        var generator = new AgentToolInputSchemaGenerator(ToolJsonConfiguration.createJsonMapper());
         var mapper = new ObjectMapper();
         var json = mapper.readTree(generator.generateInputSchema(Arguments.class));
         assertEquals("https://json-schema.org/draft/2020-12/schema", json.path("$schema").asText());
@@ -60,8 +63,8 @@ public class AgentToolInputSchemaGeneratorTest {
 
     @Test
     public void inputProcessorValidatesAndBindsRecordArguments() throws Exception {
-        var contract = AgentToolInputContract.forType(Arguments.class);
-        var processor = new AgentToolInputProcessor(new ToolJsonCodec());
+        var contract = inputs.forType(Arguments.class);
+        var processor = new AgentToolInputProcessor(jsonCodec);
         assertEquals(new Arguments("Pizza", List.of("Food")),
                 processor.process("{\"query\":\"Pizza\",\"labels\":[\"Food\"]}", contract));
         for (String invalid : List.of("{}", "{\"query\":42,\"labels\":[]}",
@@ -72,7 +75,7 @@ public class AgentToolInputSchemaGeneratorTest {
 
     @Test
     public void genericAndNullRootsRemainRejected() {
-        var generator = new AgentToolInputSchemaGenerator();
+        var generator = new AgentToolInputSchemaGenerator(ToolJsonConfiguration.createJsonMapper());
         assertTrue(assertThrows(IllegalArgumentException.class,
                 () -> generator.generateInputSchema(GenericRecord.class)).getMessage().contains("generic root"));
         assertThrows(NullPointerException.class, () -> generator.generateInputSchema(null));
@@ -80,7 +83,7 @@ public class AgentToolInputSchemaGeneratorTest {
 
     @Test
     public void componentsKeepPlainJavaTypesButRejectEveryOwlFamily() throws Exception {
-        var generator = new AgentToolInputSchemaGenerator();
+        var generator = new AgentToolInputSchemaGenerator(ToolJsonConfiguration.createJsonMapper());
         var json = new ObjectMapper().readTree(generator.generateInputSchema(NestedValues.class));
         assertEquals("integer", json.at("/properties/bean/properties/count/type").asText());
         assertEquals("string", json.at("/properties/scope/type").asText());
@@ -94,7 +97,16 @@ public class AgentToolInputSchemaGeneratorTest {
     }
 
     @Test
-    public void publicApiOnlyGeneratesInputSchemas() {
+    public void generatorAndItsConstructorsArePackagePrivate() {
+        int access = Modifier.PUBLIC | Modifier.PROTECTED | Modifier.PRIVATE;
+        assertEquals(0, AgentToolInputSchemaGenerator.class.getModifiers() & access);
+        for (var constructor : AgentToolInputSchemaGenerator.class.getDeclaredConstructors()) {
+            assertEquals(0, constructor.getModifiers() & access);
+        }
+    }
+
+    @Test
+    public void internalGeneratorOnlyGeneratesInputSchemas() {
         var methods = Arrays.stream(AgentToolInputSchemaGenerator.class.getDeclaredMethods())
                 .filter(method -> Modifier.isPublic(method.getModifiers())).toList();
         assertEquals(1, methods.size());

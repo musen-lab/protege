@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import com.fasterxml.jackson.annotation.OptBoolean;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import org.junit.Test;
 import org.protege.ai.api.AgentToolResult;
@@ -13,8 +14,8 @@ import org.protege.ai.core.AgentToolResults;
 import org.protege.ai.core.InvalidToolArgumentsException;
 import org.protege.ai.core.AgentToolInputContract;
 import org.protege.ai.core.AgentToolInputProcessor;
-import org.protege.ai.core.AgentToolInputSchemaGenerator;
 import org.protege.ai.core.ToolJsonCodec;
+import org.protege.ai.core.ToolJsonConfiguration;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -22,6 +23,9 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class ToolJsonCodecTest {
+    private final ObjectMapper jsonMapper = ToolJsonConfiguration.createJsonMapper();
+    private final ToolJsonCodec jsonCodec = new ToolJsonCodec(jsonMapper.reader(), jsonMapper.writer());
+    private final AgentToolInputContract.Factory inputs = new AgentToolInputContract.Factory(jsonMapper);
     public record Input(String query) {}
     public record Output(List<String> results) {}
     public record AnnotatedInput(@JsonProperty("q") @JsonPropertyDescription("Text to search") String query) {}
@@ -54,23 +58,23 @@ public class ToolJsonCodecTest {
 
     @Test
     public void roundTripsRecordsAndAnnotatedProperties() throws Exception {
-        var codec = new ToolJsonCodec();
+        var codec = jsonCodec;
         var input = new Input("Pizza");
         assertEquals(input, codec.deserialize(codec.serialize(input), Input.class));
         var annotated = new AnnotatedInput("Pizza");
         assertEquals("{\"q\":\"Pizza\"}", codec.serialize(annotated));
         assertEquals(annotated, codec.deserialize(codec.serialize(annotated), AnnotatedInput.class));
         var schema = JsonMapper.builder().build().readTree(
-                new AgentToolInputSchemaGenerator().generateInputSchema(AnnotatedInput.class));
+                inputs.forType(AnnotatedInput.class).schemaJson());
         assertEquals("Text to search", schema.at("/properties/q/description").asText());
         assertFalse(schema.path("properties").has("query"));
         assertEquals(annotated, new AgentToolInputProcessor(codec).process(
-                codec.serialize(annotated), AgentToolInputContract.forType(AnnotatedInput.class)));
+                codec.serialize(annotated), inputs.forType(AnnotatedInput.class)));
     }
 
     @Test
     public void roundTripsNestedDtosArraysAndTypedCollections() throws Exception {
-        var codec = new ToolJsonCodec();
+        var codec = jsonCodec;
         var item = new AnnotatedOutput(List.of("Pizza", "Pasta"));
         var original = new NestedOutput(item, new AnnotatedOutput[]{item}, List.of(item));
         String serialized = codec.serialize(original);
@@ -88,7 +92,7 @@ public class ToolJsonCodecTest {
 
     @Test
     public void serializesCurrentSuccessAndFailurePayloadsWithoutOldEnvelope() throws Exception {
-        var codec = new ToolJsonCodec();
+        var codec = jsonCodec;
         var mapper = JsonMapper.builder().build();
         var success = mapper.readTree(codec.serialize(AgentToolResult.success(new Output(List.of("Pizza")))));
         assertEquals(1, success.size());
@@ -102,7 +106,7 @@ public class ToolJsonCodecTest {
 
     @Test
     public void rejectsMalformedJsonAndWrongTypesWithSafeMessages() {
-        var codec = new ToolJsonCodec();
+        var codec = jsonCodec;
         for (String json : List.of("", "not json", "{} {}", "[]", "{\"query\":42}",
                 "{\"query\":\"first\",\"query\":\"second\"}", "{\"query\":\"Pizza\",\"extra\":true}")) {
             assertThrows(json, IllegalArgumentException.class, () -> codec.deserialize(json, Input.class));
@@ -119,28 +123,28 @@ public class ToolJsonCodecTest {
 
     @Test
     public void defaultsAndToolValidationRemainSeparateFromDtoBinding() throws Exception {
-        var codec = new ToolJsonCodec();
+        var codec = jsonCodec;
         assertNull(codec.deserialize("{}", DefaultInput.class).value());
-        var contract = AgentToolInputContract.forType(DefaultInput.class);
+        var contract = inputs.forType(DefaultInput.class);
         var processor = new AgentToolInputProcessor(codec);
         assertEquals("fallback", processor.process("{}", contract).value());
         assertNull(processor.process("{\"value\":null}", contract).value());
         assertEquals(new Count(7), codec.deserialize("{\"value\":7.0}", Count.class));
         assertThrows(InvalidToolArgumentsException.class,
-                () -> processor.process("{\"value\":7.1}", AgentToolInputContract.forType(Count.class)));
+                () -> processor.process("{\"value\":7.1}", inputs.forType(Count.class)));
         assertEquals("{\"value\":null}", codec.serialize(new OutputWithoutSchema("private", null)));
     }
 
     @Test
     public void decimalsAndNullValuesKeepTheirExistingRepresentation() throws Exception {
-        var codec = new ToolJsonCodec();
+        var codec = jsonCodec;
         var expected = new BigDecimal("0.12345678901234567890123456789");
         assertEquals(expected, new AgentToolInputProcessor(codec).process(
-                "{}", AgentToolInputContract.forType(DecimalInput.class)).amount());
+                "{}", inputs.forType(DecimalInput.class)).amount());
         var value = new DecimalInput(expected);
         assertEquals(value, codec.deserialize(codec.serialize(value), DecimalInput.class));
         var mapper = JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build();
-        var schema = mapper.readTree(new AgentToolInputSchemaGenerator().generateInputSchema(DecimalInput.class));
+        var schema = mapper.readTree(inputs.forType(DecimalInput.class).schemaJson());
         assertEquals(0, expected.compareTo(schema.at("/properties/amount/default").decimalValue()));
         assertEquals("null", codec.serialize(null));
         assertNull(codec.deserialize("null", Input.class));
@@ -149,8 +153,8 @@ public class ToolJsonCodecTest {
 
     @Test
     public void argumentBindingStillHidesConstructorFailureDetails() {
-        var processor = new AgentToolInputProcessor(new ToolJsonCodec());
-        var contract = AgentToolInputContract.forType(CheckedInput.class);
+        var processor = new AgentToolInputProcessor(jsonCodec);
+        var contract = inputs.forType(CheckedInput.class);
         var error = assertThrows(InvalidToolArgumentsException.class,
                 () -> processor.process("{\"value\":\"bad\"}", contract));
         assertFalse(error.getMessage().contains("private constructor detail"));
@@ -159,7 +163,7 @@ public class ToolJsonCodecTest {
 
     @Test
     public void serializesOnceAndReportsGenuineSerializationFailures() {
-        var codec = new ToolJsonCodec();
+        var codec = jsonCodec;
         var result = new ReadOnceResult();
         assertEquals("{\"value\":\"value\"}", codec.serialize(result));
         assertEquals(1, result.reads);

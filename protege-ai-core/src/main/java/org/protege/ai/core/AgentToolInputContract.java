@@ -1,7 +1,9 @@
 package org.protege.ai.core;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.networknt.schema.JsonNodePath;
 import com.networknt.schema.JsonSchema;
@@ -20,7 +22,7 @@ import java.util.Set;
 
 /**
  * A prepared input type and its matching schema/default policy, reusable across processor calls.
- * The factory derives the schema from the same type later used for DTO binding;
+ * The scoped {@link Factory} derives the schema from the same type later used for DTO binding;
  * callers cannot supply an unrelated schema or expose mutable schema state.
  */
 public final class AgentToolInputContract<I extends Record> {
@@ -36,20 +38,6 @@ public final class AgentToolInputContract<I extends Record> {
         checkDefaults(document, new JsonNodePath(PathType.JSON_POINTER));
     }
 
-    /** Generates and compiles the contract once; rejects unsupported types and invalid defaults. */
-    public static <I extends Record> AgentToolInputContract<I> forType(Class<I> inputType) {
-        Objects.requireNonNull(inputType, "Input type must not be null");
-        ObjectMapper mapper = ToolJsonConfiguration.createInputMapper();
-        String schema = new AgentToolInputSchemaGenerator(mapper).generateInputSchema(inputType);
-        JsonNode document;
-        try {
-            document = mapper.readTree(schema);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
-            throw new IllegalArgumentException("Invalid generated tool schema", e);
-        }
-        return new AgentToolInputContract<>(inputType, document, compile(document));
-    }
-
     /** The only Java type this contract can prepare arguments for. */
     public Class<I> inputType() {
         return inputType;
@@ -58,23 +46,6 @@ public final class AgentToolInputContract<I extends Record> {
     /** Returns a JSON description, never the owned mutable schema tree. */
     public String schemaJson() {
         return document.toString();
-    }
-
-    private static JsonSchema compile(JsonNode document) {
-        // Swing's context class loader cannot see resources private to this OSGi bundle.
-        var factory = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012,
-                builder -> builder.schemaLoaders(loaders -> loaders.add(
-                        new ClasspathSchemaLoader(AgentToolInputContract.class::getClassLoader))));
-        var meta = factory.getSchema(SchemaLocation.of("https://json-schema.org/draft/2020-12/schema"));
-        var errors = meta.validate(document);
-        if (!errors.isEmpty()) {
-            throw new IllegalArgumentException("Invalid generated tool schema: " + errors);
-        }
-        // Draft 2020-12 treats formats as annotations unless assertions are enabled.
-        var validator = factory.getSchema(document, SchemaValidatorsConfig.builder()
-                .formatAssertionsEnabled(true).pathType(PathType.JSON_POINTER).build());
-        validator.initializeValidators();
-        return validator;
     }
 
     /**
@@ -90,6 +61,66 @@ public final class AgentToolInputContract<I extends Record> {
         return validator.validate(value).stream()
                 .map(message -> message.getInstanceLocation() + ": " + message.getMessage())
                 .sorted().limit(3).toList();
+    }
+
+    /**
+     * Input-contract preparation for a caller-supplied configured mapper.
+     * Retain per caller/window scope. The caller independently assembles DTO conversion;
+     * this factory owns only schema preparation collaborators and uses no global cache.
+     */
+    public static final class Factory {
+        private final AgentToolInputSchemaGenerator generator;
+        private final JsonSchemaFactory schemas;
+        private final ObjectReader schemaReader;
+
+        /** The caller owns/configures the shared mapper; do not mutate it after assembling collaborators. */
+        public Factory(ObjectMapper mapper) {
+            this(mapper, createSchemaFactory(Objects.requireNonNull(mapper, "JSON mapper must not be null")));
+        }
+
+        Factory(ObjectMapper mapper, JsonSchemaFactory schemas) {
+            Objects.requireNonNull(mapper, "JSON mapper must not be null");
+            this.schemas = Objects.requireNonNull(schemas, "Schema factory must not be null");
+            this.schemaReader = mapper.readerFor(JsonNode.class);
+            this.generator = new AgentToolInputSchemaGenerator(mapper);
+        }
+
+        /**
+         * Generates, compiles and checks one matching record contract without reconstructing collaborators.
+         * Preparation is serialized because concurrent generator/schema-factory preparation is not assumed safe.
+         * Returned contracts and per-call argument trees are independent; contracts are not cached by class.
+         */
+        public synchronized <I extends Record> AgentToolInputContract<I> forType(Class<I> inputType) {
+            Objects.requireNonNull(inputType, "Input type must not be null");
+            String schema = generator.generateInputSchema(inputType);
+            JsonNode document;
+            try {
+                document = schemaReader.readValue(schema);
+            } catch (JsonProcessingException e) {
+                throw new IllegalArgumentException("Invalid generated tool schema", e);
+            }
+            return new AgentToolInputContract<>(inputType, document, compile(document));
+        }
+
+        private static JsonSchemaFactory createSchemaFactory(ObjectMapper mapper) {
+            // Swing's context class loader cannot see resources private to this OSGi bundle.
+            return JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012,
+                    builder -> builder.jsonMapper(mapper).schemaLoaders(loaders -> loaders.add(
+                            new ClasspathSchemaLoader(AgentToolInputContract.class::getClassLoader))));
+        }
+
+        private JsonSchema compile(JsonNode document) {
+            var meta = schemas.getSchema(SchemaLocation.of("https://json-schema.org/draft/2020-12/schema"));
+            var errors = meta.validate(document);
+            if (!errors.isEmpty()) {
+                throw new IllegalArgumentException("Invalid generated tool schema: " + errors);
+            }
+            // Draft 2020-12 treats formats as annotations unless assertions are enabled.
+            var validator = schemas.getSchema(document, SchemaValidatorsConfig.builder()
+                    .formatAssertionsEnabled(true).pathType(PathType.JSON_POINTER).build());
+            validator.initializeValidators();
+            return validator;
+        }
     }
 
     private void applyInputDefaults(JsonNode value) {

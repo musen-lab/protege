@@ -20,6 +20,9 @@ import java.util.Map;
 import static org.junit.Assert.*;
 
 public class AgentToolSchemaTest {
+    private final ObjectMapper jsonMapper = ToolJsonConfiguration.createJsonMapper();
+    private final ToolJsonCodec jsonCodec = new ToolJsonCodec(jsonMapper.reader(), jsonMapper.writer());
+    private final AgentToolInputContract.Factory inputs = new AgentToolInputContract.Factory(jsonMapper);
     private final ObjectMapper mapper = new ObjectMapper();
     private final JsonSchemaFactory validator = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012);
 
@@ -31,7 +34,7 @@ public class AgentToolSchemaTest {
     public record Empty() {}
 
     private String schema(Class<?> input) {
-        return new AgentToolInputSchemaGenerator().generateInputSchema(input);
+        return new AgentToolInputSchemaGenerator(ToolJsonConfiguration.createJsonMapper()).generateInputSchema(input);
     }
 
     private JsonSchema checkedSchema(String json) throws Exception {
@@ -83,12 +86,12 @@ public class AgentToolSchemaTest {
 
     @Test
     public void supportsBeansComputedResultsAndRecursiveRecords() throws Exception {
-        var beans = AgentToolInputContract.forType(BeanArguments.class);
-        var serializer = new ToolJsonCodec();
+        var beans = inputs.forType(BeanArguments.class);
+        var serializer = jsonCodec;
         var processor = new AgentToolInputProcessor(serializer);
         assertEquals(3, processor.process("{\"value\":{\"count\":3}}", beans).value().getCount());
         assertEquals("{\"count\":7}", serializer.serialize(new ComputedResult()));
-        var recursive = AgentToolInputContract.forType(Node.class);
+        var recursive = inputs.forType(Node.class);
         String json = "{\"label\":\"root\",\"children\":[{\"label\":\"leaf\",\"children\":[]}]}";
         assertTrue(checkedSchema(schema(Node.class)).validate(mapper.readTree(json)).isEmpty());
         assertEquals(mapper.readTree(json), mapper.readTree(serializer.serialize(processor.process(json, recursive))));
@@ -96,13 +99,13 @@ public class AgentToolSchemaTest {
 
     @Test
     public void supportsEmptyRecordsAndBeanProperties() throws Exception {
-        var contract = AgentToolInputContract.forType(Empty.class);
-        var processor = new AgentToolInputProcessor(new ToolJsonCodec());
+        var contract = inputs.forType(Empty.class);
+        var processor = new AgentToolInputProcessor(jsonCodec);
         var input = checkedSchema(schema(Empty.class));
         assertTrue(input.validate(mapper.readTree("{}")).isEmpty());
         assertFalse(input.validate(mapper.readTree("{\"extra\":true}")).isEmpty());
         assertEquals(new Empty(), processor.process("{}", contract));
-        assertEquals("{\"count\":0}", new ToolJsonCodec().serialize(new CountBean()));
+        assertEquals("{\"count\":0}", jsonCodec.serialize(new CountBean()));
     }
 
     public record UnsupportedNested(List<OWLClassExpression> classes) {}

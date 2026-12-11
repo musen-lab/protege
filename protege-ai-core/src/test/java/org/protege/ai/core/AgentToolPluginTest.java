@@ -245,7 +245,7 @@ public class AgentToolPluginTest {
             var registry = startRegistry(kit);
             assertEquals(1, JsonUnsupportedFactory.initialized);
             assertEquals(0, JsonUnsupportedFactory.disposed);
-            assertThrows(IllegalArgumentException.class, () -> AgentToolInputContract.forType(UnsupportedArguments.class));
+            assertThrows(IllegalArgumentException.class, () -> new AgentToolInputContract.Factory(ToolJsonConfiguration.createJsonMapper()).forType(UnsupportedArguments.class));
             assertTrue(registry.findTool("java_only").isPresent());
             kit.dispose();
             assertEquals(1, JsonUnsupportedFactory.disposed);

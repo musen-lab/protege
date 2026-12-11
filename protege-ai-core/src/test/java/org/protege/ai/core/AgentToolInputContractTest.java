@@ -11,6 +11,9 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class AgentToolInputContractTest {
+    private final ObjectMapper jsonMapper = ToolJsonConfiguration.createJsonMapper();
+    private final ToolJsonCodec jsonCodec = new ToolJsonCodec(jsonMapper.reader(), jsonMapper.writer());
+    private final AgentToolInputContract.Factory inputs = new AgentToolInputContract.Factory(jsonMapper);
     public record Text(String value) {}
     public record Count(int value) {
         static int constructed;
@@ -33,9 +36,9 @@ public class AgentToolInputContractTest {
 
     @Test
     public void oneProcessorUsesEachCallsMatchingTypeAndSchema() throws Exception {
-        var processor = new AgentToolInputProcessor(new ToolJsonCodec());
-        var text = AgentToolInputContract.forType(Text.class);
-        var number = AgentToolInputContract.forType(Count.class);
+        var processor = new AgentToolInputProcessor(jsonCodec);
+        var text = inputs.forType(Text.class);
+        var number = inputs.forType(Count.class);
         assertSame(Text.class, text.inputType());
         assertSame(Count.class, number.inputType());
         var mapper = new ObjectMapper();
@@ -50,8 +53,8 @@ public class AgentToolInputContractTest {
 
     @Test
     public void sharedContractKeepsNestedDefaultsFreshAcrossCallsAndProcessors() throws Exception {
-        var contract = AgentToolInputContract.forType(Defaults.class);
-        var codec = new ToolJsonCodec();
+        var contract = inputs.forType(Defaults.class);
+        var codec = jsonCodec;
         var first = new AgentToolInputProcessor(codec);
         var second = new AgentToolInputProcessor(codec);
         String description = contract.schemaJson();
@@ -68,9 +71,9 @@ public class AgentToolInputContractTest {
 
     @Test
     public void failuresAndDifferentInputTreesDoNotLeakIntoSubsequentCalls() throws Exception {
-        var processor = new AgentToolInputProcessor(new ToolJsonCodec());
-        var defaults = AgentToolInputContract.forType(Defaults.class);
-        var text = AgentToolInputContract.forType(Text.class);
+        var processor = new AgentToolInputProcessor(jsonCodec);
+        var defaults = inputs.forType(Defaults.class);
+        var text = inputs.forType(Text.class);
         var first = processor.process("{\"values\":[{\"count\":9}],\"note\":\"custom\"}", defaults);
         first.values().clear();
         assertThrows(InvalidToolArgumentsException.class, () -> processor.process("{\"value\":null}", text));
@@ -80,8 +83,8 @@ public class AgentToolInputContractTest {
 
     @Test
     public void invalidNumericValuesNeverReachTheRecordConstructor() throws Exception {
-        var processor = new AgentToolInputProcessor(new ToolJsonCodec());
-        var contract = AgentToolInputContract.forType(Count.class);
+        var processor = new AgentToolInputProcessor(jsonCodec);
+        var contract = inputs.forType(Count.class);
         Count.constructed = 0;
         for (String value : List.of("7.1", "2147483648", "null", "\"7\"")) {
             assertThrows(InvalidToolArgumentsException.class,
@@ -94,22 +97,22 @@ public class AgentToolInputContractTest {
 
     @Test
     public void invalidOrRecursivelyExpandingDefaultsFailDuringPreparation() {
-        assertThrows(IllegalArgumentException.class, () -> AgentToolInputContract.forType(InvalidDefault.class));
-        assertThrows(IllegalArgumentException.class, () -> AgentToolInputContract.forType(RecursiveDefault.class));
+        assertThrows(IllegalArgumentException.class, () -> inputs.forType(InvalidDefault.class));
+        assertThrows(IllegalArgumentException.class, () -> inputs.forType(RecursiveDefault.class));
     }
 
     @Test
     public void contractPreparationRequiresAConcreteNonGenericRecord() {
-        assertThrows(NullPointerException.class, () -> AgentToolInputContract.forType(null));
-        assertThrows(IllegalArgumentException.class, () -> AgentToolInputContract.forType(Record.class));
-        assertThrows(IllegalArgumentException.class, () -> AgentToolInputContract.forType(Generic.class));
+        assertThrows(NullPointerException.class, () -> inputs.forType(null));
+        assertThrows(IllegalArgumentException.class, () -> inputs.forType(Record.class));
+        assertThrows(IllegalArgumentException.class, () -> inputs.forType(Generic.class));
     }
 
     @Test
     public void missingCollaboratorsAndInvalidInputsHaveTheirEstablishedErrors() {
-        var contract = AgentToolInputContract.forType(Checked.class);
+        var contract = inputs.forType(Checked.class);
         assertThrows(NullPointerException.class, () -> new AgentToolInputProcessor(null));
-        var processor = new AgentToolInputProcessor(new ToolJsonCodec());
+        var processor = new AgentToolInputProcessor(jsonCodec);
         assertThrows(NullPointerException.class, () -> processor.process("{}", null));
         assertThrows(InvalidToolArgumentsException.class, () -> processor.process(null, contract));
         var error = assertThrows(InvalidToolArgumentsException.class,
@@ -126,8 +129,11 @@ public class AgentToolInputContractTest {
         var previous = thread.getContextClassLoader();
         try {
             thread.setContextClassLoader(new ClassLoader(null) {});
-            var contract = AgentToolInputContract.forType(Defaults.class);
-            var processor = new AgentToolInputProcessor(new ToolJsonCodec());
+            var localMapper = ToolJsonConfiguration.createJsonMapper();
+            var factory = new AgentToolInputContract.Factory(localMapper);
+            var localCodec = new ToolJsonCodec(localMapper.reader(), localMapper.writer());
+            var contract = factory.forType(Defaults.class);
+            var processor = new AgentToolInputProcessor(localCodec);
             assertEquals(new Defaults(List.of(new Child(3)), "fallback"), processor.process("{}", contract));
         } finally {
             thread.setContextClassLoader(previous);

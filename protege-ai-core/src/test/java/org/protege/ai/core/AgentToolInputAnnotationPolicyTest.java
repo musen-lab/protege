@@ -21,6 +21,9 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class AgentToolInputAnnotationPolicyTest {
+    private final ObjectMapper jsonMapper = ToolJsonConfiguration.createJsonMapper();
+    private final ToolJsonCodec jsonCodec = new ToolJsonCodec(jsonMapper.reader(), jsonMapper.writer());
+    private final AgentToolInputContract.Factory inputs = new AgentToolInputContract.Factory(jsonMapper);
     public enum Scope { @JsonProperty("direct") DIRECT, ALL }
 
     @JsonClassDescription("Search input")
@@ -55,7 +58,7 @@ public class AgentToolInputAnnotationPolicyTest {
 
     @Test
     public void supportedAnnotationsDescribeNamesDescriptionsEnumsAndDefaults() throws Exception {
-        var contract = AgentToolInputContract.forType(SearchInput.class);
+        var contract = inputs.forType(SearchInput.class);
         var mapper = new ObjectMapper();
         var schema = mapper.readTree(contract.schemaJson());
         assertEquals("Search input", schema.path("description").asText());
@@ -63,7 +66,7 @@ public class AgentToolInputAnnotationPolicyTest {
         assertFalse(schema.path("properties").has("query"));
         assertEquals("ALL", schema.at("/properties/scope/default").asText());
         assertEquals("[\"q\"]", schema.path("required").toString());
-        var codec = new ToolJsonCodec();
+        var codec = jsonCodec;
         var processor = new AgentToolInputProcessor(codec);
         assertEquals(new SearchInput("Pizza", Scope.ALL, null, List.of()),
                 processor.process("{\"q\":\"Pizza\"}", contract));
@@ -81,7 +84,7 @@ public class AgentToolInputAnnotationPolicyTest {
 
     @Test
     public void onlyExplicitIsRequiredFalseMakesAPropertyOptional() throws Exception {
-        var schema = new ObjectMapper().readTree(AgentToolInputContract.forType(Requiredness.class).schemaJson());
+        var schema = new ObjectMapper().readTree(inputs.forType(Requiredness.class).schemaJson());
         String required = schema.path("required").toString();
         for (String name : List.of("legacy", "defaultChoice", "explicit")) {
             assertTrue(required, required.contains("\"" + name + "\""));
@@ -91,16 +94,16 @@ public class AgentToolInputAnnotationPolicyTest {
 
     @Test
     public void otherJsonPropertyMetadataIsAcceptedWithoutChangingTheJsonName() throws Exception {
-        var contract = AgentToolInputContract.forType(Metadata.class);
+        var contract = inputs.forType(Metadata.class);
         var mapper = new ObjectMapper();
         assertTrue(mapper.readTree(contract.schemaJson()).path("properties").has("renamed"));
         assertTrue(contract.applyDefaultsAndValidate(mapper.readTree("{\"renamed\":\"value\"}")).isEmpty());
-        assertEquals("{\"renamed\":\"value\"}", new ToolJsonCodec().serialize(new Metadata("value")));
+        assertEquals("{\"renamed\":\"value\"}", jsonCodec.serialize(new Metadata("value")));
     }
 
     @Test
     public void everyNonAutomaticAccessOverrideIsRejected() {
-        var generator = new AgentToolInputSchemaGenerator();
+        var generator = new AgentToolInputSchemaGenerator(ToolJsonConfiguration.createJsonMapper());
         assertNotNull(generator.generateInputSchema(Automatic.class));
         for (Class<?> type : List.of(ReadOnly.class, WriteOnly.class, ReadWrite.class)) {
             assertTrue(assertThrows(IllegalArgumentException.class,
@@ -110,18 +113,18 @@ public class AgentToolInputAnnotationPolicyTest {
 
     @Test
     public void otherJacksonAnnotationsAndCustomJacksonBundlesAreRejected() {
-        var generator = new AgentToolInputSchemaGenerator();
+        var generator = new AgentToolInputSchemaGenerator(ToolJsonConfiguration.createJsonMapper());
         for (Class<?> type : List.of(Ignored.class, Aliased.class, Formatted.class, Bundled.class)) {
             assertThrows(type.getName(), IllegalArgumentException.class, () -> generator.generateInputSchema(type));
         }
         // Generic DTO binding is not governed by the tool-input schema annotation allowlist.
-        assertEquals(new Aliased("value"), new ToolJsonCodec().deserialize("{\"other\":\"value\"}", Aliased.class));
+        assertEquals(new Aliased("value"), jsonCodec.deserialize("{\"other\":\"value\"}", Aliased.class));
     }
 
     @Test
     public void containerAndItemNullabilityAreDistinctAndDoNotMakeFieldsOptional() throws Exception {
-        var processor = new AgentToolInputProcessor(new ToolJsonCodec());
-        var contract = AgentToolInputContract.forType(CollectionsInput.class);
+        var processor = new AgentToolInputProcessor(jsonCodec);
+        var contract = inputs.forType(CollectionsInput.class);
         var value = processor.process("{\"nullableList\":null,\"nullableItems\":[null]}", contract);
         assertNull(value.nullableList());
         assertEquals(1, value.nullableItems().size());

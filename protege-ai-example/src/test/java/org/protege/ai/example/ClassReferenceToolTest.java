@@ -7,6 +7,7 @@ import org.protege.ai.core.OwlJsonSerializer;
 import org.protege.ai.core.AgentToolInputContract;
 import org.protege.ai.core.AgentToolInputProcessor;
 import org.protege.ai.core.ToolJsonCodec;
+import org.protege.ai.core.ToolJsonConfiguration;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.IRI;
 
@@ -23,8 +24,11 @@ public class ClassReferenceToolTest {
             var ontology = manager.loadOntologyFromOntologyDocument(stream);
             var axioms = ontology.getAxioms();
             var tool = new ClassReferenceTool(manager.getOWLDataFactory());
-            var contract = AgentToolInputContract.forType(tool.getInputType());
-            var processor = new AgentToolInputProcessor(new ToolJsonCodec());
+            var mapper = ToolJsonConfiguration.createJsonMapper();
+            var codec = new ToolJsonCodec(mapper.reader(), mapper.writer());
+            var inputs = new AgentToolInputContract.Factory(mapper);
+            var contract = inputs.forType(tool.getInputType());
+            var processor = new AgentToolInputProcessor(codec);
             var serializer = new OwlJsonSerializer();
             assertSame(ClassReferenceArguments.class, tool.getInputType());
             try {
