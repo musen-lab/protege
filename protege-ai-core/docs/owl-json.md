@@ -93,7 +93,7 @@ Call `OwlJsonSerializer` explicitly for the versioned structural OWL format.
 Callers must convert OWL-valued fields to ordinary DTO data themselves when needed;
 the DTO serializer does not automatically compose the two formats.
 
-`AgentToolInputSchemaGenerator` generates schemas only for concrete, non-generic record
+The package-private `AgentToolInputSchemaGenerator` generates schemas only for concrete, non-generic record
 tool inputs; it neither generates output schemas nor describes OWL envelopes.
 `AgentToolInputProcessor` validates model arguments and applies defaults through the
 supplied `AgentToolInputContract`, delegating plain JSON parsing/binding to its injected

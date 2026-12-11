@@ -10,8 +10,9 @@ result serialization, and agent-framework orchestration are separate concerns.
 | `AgentToolFactory<I extends Record>` | Construct a fresh configured tool with its required dependencies. |
 | `AgentToolResult<T>` | `Success<T>` or `Failed<T>`, each carrying an application-defined payload. |
 | `AgentToolRegistry` | Eager per-window loading, basic metadata checks, lookup, and disposal. |
-| `AgentToolInputSchemaGenerator` | Generate JSON Schema for a concrete, non-generic tool-input record only. |
+| `AgentToolInputSchemaGenerator` (internal) | Generate JSON Schema for concrete, non-generic input records during contract preparation. |
 | `AgentToolInputContract<I extends Record>` | Own one record type and its matching compiled schema, default policy and validation. |
+| `AgentToolInputContract.Factory` | Prepare matching input contracts using an injected mapper and reusable generator/schema engine; no codec ownership. |
 | `AgentToolInputProcessor` | Stateless parsing, contract preparation and binding; codec injected once, typed contract supplied per call. |
 | `ToolJsonCodec` | Serialize DTO instances and deserialize JSON to a requested Java type; no schema/default policy. |
 | `OwlJsonSerializer` | Jackson-independent structural OWL output via OWL API visitors and JSON-P. |
@@ -99,14 +100,18 @@ The list is an unmodifiable snapshot; the registry owns the returned tools' life
 ## Describe and read arguments
 
 ```java
-var contract = AgentToolInputContract.forType(ClassReferenceArguments.class);
+var mapper = ToolJsonConfiguration.createJsonMapper(); // Configure once per consuming caller/window scope.
+var codec = new ToolJsonCodec(mapper.reader(), mapper.writer());
+var inputs = new AgentToolInputContract.Factory(mapper);
+var contract = inputs.forType(ClassReferenceArguments.class);
 String schema = contract.schemaJson();
-var processor = new AgentToolInputProcessor(new ToolJsonCodec());
+var processor = new AgentToolInputProcessor(codec);
 var arguments = processor.process("{\"classIri\":\"https://example.org/Pizza\"}", contract);
 ```
 
-`AgentToolInputSchemaGenerator.generateInputSchema` accepts only concrete, non-generic
-record root classes. Components may use supported scalars, lists, arrays, nested
+Clients obtain schema strings through `inputs.forType(InputRecord.class).schemaJson()`.
+The package-private `AgentToolInputSchemaGenerator` is a contract-preparation detail,
+not a client API. Only concrete, non-generic record root classes are accepted. Components may use supported scalars, lists, arrays, nested
 records and beans; OWL input types are rejected. It has no output-schema API or OWL
 envelope generator. DTO serialization/binding is independent.
 
@@ -116,8 +121,17 @@ check nested JSON compatibility separately: records can still contain unsupporte
 fields such as `Object` or OWL objects. Those errors must be reported before exposing
 the tool to the model; schema checks are not part of registry startup.
 
-`AgentToolInputContract.forType` is the assembly boundary: it generates and compiles the
-schema for that exact record type, rejecting invalid defaults before publication.
+The consuming caller is the explicit assembly boundary. Public
+`ToolJsonConfiguration.createJsonMapper()` returns a fresh configured mapper, not a
+cached/global mutable instance. Pass that same mapper to independent codec views and
+the contract factory, then keep configuration fixed. The factory retains only input
+schema preparation collaborators; it neither creates nor exposes a codec. Codec
+construction does not require a contract/factory and processing receives the codec
+directly through constructor injection.
+`inputs.forType(...)` generates and compiles the schema for that exact record type,
+rejecting invalid defaults before publication. Preparation is synchronized because
+concurrent generator/schema-factory preparation is not assumed safe. Contracts are
+not globally cached; retain prepared contracts where the consuming adapter needs them.
 It keeps its schema tree private; `inputType()` and `schemaJson()` expose metadata.
 The public `applyDefaultsAndValidate(JsonNode)` operation mutates a supplied input
 tree with defaults, then returns up to three sorted validation errors (empty when
@@ -135,7 +149,7 @@ generator helper; result serialization has no contract dependency.
 ## Convert DTOs and JSON
 
 ```java
-var codec = new ToolJsonCodec();
+// Reuse the independently assembled codec above.
 AgentToolResult<?> result = classTool.execute(arguments);
 String forModel = codec.serialize(result);
 ClassReferenceArguments dto = codec.deserialize("{\"classIri\":\"https://example.org/Pizza\"}",
@@ -153,6 +167,15 @@ It does not apply tool defaults or validate schemas: use `AgentToolInputProcesso
 prepared contract for model arguments. Integral-looking floating numbers retain
 Jackson's binding behavior; the input contract rejects fractional/out-of-range
 integers before binding.
+
+`ToolJsonCodec(ObjectReader, ObjectWriter)` receives immutable views rather than
+constructing mappers. The internal generator receives the same configured mapper
+through contract preparation; clients do not construct it directly. Keep all
+collaborator configuration fixed after publication.
+The old no-argument codec/generator/factory constructors and static contract `forType`
+entry point are replaced by explicit scoped assembly. There is no registry service locator
+or global mapper/cache; release caller-owned factory/codec/processor references when
+their scope ends. This does not establish dependency-internal plugin unloading safety.
 
 `ToolJsonCodec` replaces the redundant DTO serializer. It has no OWL-specific handling
 or dependency on `OwlJsonSerializer`. Call `OwlJsonSerializer` explicitly for structural

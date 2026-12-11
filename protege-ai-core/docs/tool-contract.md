@@ -59,7 +59,7 @@ public record SearchArguments(
   schemas where their behavior is not part of the supported contract. This does
   not restrict ordinary DTO output serialization.
 
-`AgentToolInputContract.forType` checks default declarations during preparation.
+A retained `AgentToolInputContract.Factory` checks default declarations in `forType` during preparation.
 `AgentToolInputProcessor.process` applies fresh default copies for each call, validates
 JSON against that call's contract, and constructs its record. Explicit null never
 selects a default. Malformed/trailing/duplicate JSON, missing fields, wrong types,
@@ -68,8 +68,15 @@ unknown fields and invalid numeric ranges are rejected before execution.
 available; it has no structured details API.
 
 `AgentToolInputContract<I>` is a prepared record type and its matching compiled schema.
-`forType(Input.class)` generates the schema from that same class, compiles it and
-checks defaults once; private construction prevents unrelated type/schema pairings.
+`inputs.forType(Input.class)` generates the schema from that same class, compiles it
+and checks defaults before publication; private construction prevents unrelated
+type/schema pairings. At the consuming caller/window boundary, create a mapper with
+public `ToolJsonConfiguration.createJsonMapper()`, then independently construct
+`new ToolJsonCodec(mapper.reader(), mapper.writer())` and
+`new AgentToolInputContract.Factory(mapper)`. Retain/reuse those collaborators for
+the caller scope, not once per request/type. The factory owns only contract/schema
+preparation and never creates, owns or exposes a codec. There is no global mutable
+mapper access or class-keyed cache; the caller keeps mapper configuration fixed.
 The contract retains default expansion and validation together because they use the
 same owned schema and reference graph. `inputType()` and immutable `schemaJson()`
 text expose metadata, not the owned mutable schema tree.
@@ -111,6 +118,16 @@ workflow is implemented by these classes.
 ## DTO JSON codec
 
 `ToolJsonCodec` exposes `String serialize(Object)` and `<T> T deserialize(String, Class<T>)`.
+Its constructor takes immutable `ObjectReader`/`ObjectWriter` views; it creates no
+mappers. The caller supplies canonical views from `ToolJsonConfiguration.createJsonMapper()`,
+sharing that same configured mapper with contract preparation. Its output representation
+was verified against the former output configuration. Keep mapper/factory configuration
+fixed after assembly. The schema generator and its constructor are package-private;
+external clients use `inputs.forType(InputRecord.class).schemaJson()`.
+Factory contract preparation is synchronized; per-call JSON trees/defaults remain
+independent, without serializing processing itself. Concurrency checks are bounded,
+not a claim that underlying generators/factories can be prepared concurrently.
+
 It uses Jackson for ordinary DTOs, honoring annotations and nulls, without schema
 validation, tool-default application, result construction or execution. JSON null
 binds to null for reference types; malformed/trailing/duplicate JSON and incompatible
@@ -134,7 +151,7 @@ declarations/change records. See [the structural format](owl-json.md).
 It never applies changes, follows imported ontology graphs, or infers application
 status. A tool's payload must distinguish proposed from applied operations.
 
-`AgentToolInputSchemaGenerator` accepts only concrete, non-generic input record roots.
+The internal `AgentToolInputSchemaGenerator` accepts only concrete, non-generic input record roots.
 Supported plain-Java component types retain their existing rules. Output-schema and
 OWL-envelope generation are not responsibilities of this input-only generator.
 Serializing a result never asks for or checks an output schema. Genuine DTO conversion
@@ -165,7 +182,7 @@ failures with `Failed<T>` payloads and use `payload()` rather than status/messag
 services and the former schema-coupled codec APIs are removed. A deprecated message/code
 `AgentToolException` remains for legacy clients, not as the new failure convention.
 Use `AgentToolInputProcessor.process(inputJson, contract)` for validated model arguments and `ToolJsonCodec`
-for ordinary DTO serialization/binding. `AgentToolInputSchemaGenerator` replaces the mixed
-schema generator; there is no output-schema API. The OWL serializer and input schema
+for ordinary DTO serialization/binding. Public contract `schemaJson()` replaces client
+access to the mixed schema generator; the package-private generator has no output-schema API. The OWL serializer and input schema
 generator do not require a data factory;
 OWLObject construction belongs inside tool execution.

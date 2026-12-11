@@ -93,12 +93,14 @@ ToolRegistry registry = AgentToolServices.getRegistry(editorKit);
 var tools = registry.listTools();
 
 // Separately, when an agent adapter needs JSON schemas:
-var schemas = new AgentToolInputSchemaGenerator();
-String inputSchema = schemas.generateInputSchema(ClassReferenceArguments.class);
+var mapper = ToolJsonConfiguration.createJsonMapper(); // Keep once per consuming caller/window scope.
+var codec = new ToolJsonCodec(mapper.reader(), mapper.writer());
+var inputs = new AgentToolInputContract.Factory(mapper);
+var contract = inputs.forType(ClassReferenceArguments.class);
+String inputSchema = contract.schemaJson();
 
 // A single call, outside any agent loop:
-var contract = AgentToolInputContract.forType(ClassReferenceArguments.class);
-var processor = new AgentToolInputProcessor(new ToolJsonCodec());
+var processor = new AgentToolInputProcessor(codec);
 var classTool = new ClassReferenceTool(editorKit.getOWLModelManager().getOWLDataFactory());
 AgentToolResult<?> result = classTool.execute(processor.process("{\"classIri\":\"https://example.org/Pizza\"}", contract));
 if (result instanceof AgentToolResult.Success<?> success
@@ -107,8 +109,11 @@ if (result instanceof AgentToolResult.Success<?> success
 }
 ```
 
-The registry has no JSON-service dependency or execution method. Schema generation
-needs only the concrete input record class, not loaded tools. `AgentToolInputProcessor`
+The registry has no JSON-service dependency or execution method. The caller creates
+one configured mapper and independently assembles codec views and the input-contract
+factory from it. The factory serves only contract preparation, not codec lookup.
+Reuse those collaborators for multiple input types; preparation is serialized while
+processing remains per-call. Schema generation needs only the concrete input record class, not loaded tools. `AgentToolInputProcessor`
 validates/converts model arguments using a contract supplied per call; `ToolJsonCodec`
 serializes DTOs and binds JSON
 to a requested Java type without schema/default policy. Tools return `Success<T>`
