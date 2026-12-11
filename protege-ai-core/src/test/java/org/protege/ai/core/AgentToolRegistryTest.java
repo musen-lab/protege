@@ -5,6 +5,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.junit.Test;
 import org.protege.ai.api.AgentTool;
+import org.protege.ai.api.AgentToolResult;
 import org.protege.ai.core.plugin.AgentToolPlugin;
 import org.slf4j.LoggerFactory;
 
@@ -15,33 +16,34 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class AgentToolRegistryTest {
-    private static class TrackingTool implements AgentTool<String, String> {
+    public record Arguments(String value) {}
+    public record JavaOnlyArguments(Object value) {}
+    public record GenericArguments<T>(T value) {}
+
+    private static class TrackingTool implements AgentTool<Arguments> {
         String name = "test_tool";
         String description = "Test tool";
-        Class<String> input = String.class;
-        Class<String> output = String.class;
+        Class<Arguments> input = Arguments.class;
         int initialized;
         int disposed;
         boolean failInitialization;
         final List<String> disposalOrder;
-
         TrackingTool() { this(new ArrayList<>()); }
-        TrackingTool(List<String> disposalOrder) { this.disposalOrder = disposalOrder; }
+        TrackingTool(List<String> order) { disposalOrder = order; }
         public String getName() { return name; }
         public String getDescription() { return description; }
-        public Class<String> getInputType() { return input; }
-        public Class<String> getOutputType() { return output; }
-        public String execute(String input) { throw new AssertionError("Discovery must not execute tools"); }
+        public Class<Arguments> getInputType() { return input; }
+        public AgentToolResult execute(Arguments input) { throw new AssertionError("Discovery must not execute tools"); }
         public void initialise() {
             initialized++;
-            if (failInitialization) { throw new IllegalStateException("Failed to initialize"); }
+            if (failInitialization) throw new IllegalStateException("Failed to initialize");
         }
         public void dispose() { disposed++; disposalOrder.add(name); }
     }
 
-    private static <I, O> AgentToolPlugin<I, O> source(String id, AgentTool<I, O> tool) {
+    private static <I extends Record> AgentToolPlugin<I> source(String id, AgentTool<I> tool) {
         return new AgentToolPlugin<>(TestPluginRuntime.extension(id, "unused"), null) {
-            public AgentTool<I, O> newInstance() { return tool; }
+            public AgentTool<I> newInstance() { return tool; }
         };
     }
 
@@ -52,8 +54,7 @@ public class AgentToolRegistryTest {
         assertEquals(List.of(tool), registry.listTools());
         assertSame(tool, registry.findTool("test_tool").orElseThrow());
         assertTrue(registry.findTool("missing").isEmpty());
-        assertEquals(String.class, tool.getInputType());
-        assertEquals(String.class, tool.getOutputType());
+        assertEquals(Arguments.class, tool.getInputType());
         assertThrows(UnsupportedOperationException.class, () -> registry.listTools().clear());
         registry.dispose();
     }
@@ -61,19 +62,16 @@ public class AgentToolRegistryTest {
     @Test
     public void rejectsBlankOrMissingMetadataBeforeInitializationAndDisposesEachTool() {
         for (String value : Arrays.asList(null, "", " ")) {
-            var badName = new TrackingTool();
-            badName.name = value;
-            assertRejected(badName);
-            var badDescription = new TrackingTool();
-            badDescription.description = value;
-            assertRejected(badDescription);
+            var name = new TrackingTool();
+            name.name = value;
+            assertRejected(name);
+            var description = new TrackingTool();
+            description.description = value;
+            assertRejected(description);
         }
-        var badInput = new TrackingTool();
-        badInput.input = null;
-        assertRejected(badInput);
-        var badOutput = new TrackingTool();
-        badOutput.output = null;
-        assertRejected(badOutput);
+        var input = new TrackingTool();
+        input.input = null;
+        assertRejected(input);
     }
 
     private void assertRejected(TrackingTool tool) {
@@ -86,18 +84,13 @@ public class AgentToolRegistryTest {
     }
 
     @Test
-    public void rejectsGenericAndPrimitiveRootsWithoutInferringGenericArguments() {
-        for (Class<?> type : List.of(List.class, java.util.Map.class, java.util.Optional.class, int.class, void.class)) {
-            assertRejectedRoot(type, String.class);
-            assertRejectedRoot(String.class, type);
+    @SuppressWarnings("unchecked")
+    public void inputMetadataMustNameAnActualNonGenericRecord() {
+        for (Class<?> type : List.of(String.class, List.class, Object.class, Record.class, GenericArguments.class, int.class)) {
+            var tool = new TrackingTool();
+            tool.input = (Class<Arguments>) type; // Simulates incorrect metadata despite the generic bound.
+            assertRejected(tool);
         }
-    }
-
-    private <I, O> void assertRejectedRoot(Class<I> input, Class<O> output) {
-        var registry = new AgentToolRegistry(List.of(source("invalid.root",
-                new ToolStub<>("test", "Invalid root", input, output, args -> null))));
-        assertTrue(input + " / " + output, registry.listTools().isEmpty());
-        registry.dispose();
     }
 
     @Test
@@ -163,21 +156,23 @@ public class AgentToolRegistryTest {
     }
 
     @Test
-    public void registryDoesNotRequireJsonSupportedTypes() {
-        var tool = new ToolStub<>("java_only", "Java object input", Object.class, String.class, args -> "ok");
-        var registry = new AgentToolRegistry(List.of());
-        assertTrue(registry.register(source("java.only", tool)));
+    public void registryDoesNotValidateNestedJsonCompatibility() {
+        var tool = new AgentTool<JavaOnlyArguments>() {
+            public String getName() { return "java_only"; }
+            public String getDescription() { return "Object field in a valid record"; }
+            public Class<JavaOnlyArguments> getInputType() { return JavaOnlyArguments.class; }
+            public AgentToolResult execute(JavaOnlyArguments args) { return new AgentToolResult.Success("Completed."); }
+        };
+        var registry = new AgentToolRegistry(List.of(source("java.only", tool)));
         assertSame(tool, registry.findTool("java_only").orElseThrow());
-        assertThrows(IllegalArgumentException.class, () -> new ToolJsonCodec<>(Object.class, String.class));
+        assertThrows(IllegalArgumentException.class, () -> AgentToolInputContract.forType(JavaOnlyArguments.class));
         assertSame(tool, registry.findTool("java_only").orElseThrow());
         registry.dispose();
     }
 
     @Test
     public void metadataFailureIsIsolatedAndDisposesConstructedTool() {
-        var broken = new TrackingTool() {
-            public String getName() { throw new IllegalStateException("Broken metadata"); }
-        };
+        var broken = new TrackingTool() { public String getName() { throw new IllegalStateException("Broken metadata"); } };
         var working = new TrackingTool();
         var registry = new AgentToolRegistry(List.of(source("broken", broken), source("working", working)));
         assertEquals(List.of(working), registry.listTools());

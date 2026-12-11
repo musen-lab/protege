@@ -5,9 +5,9 @@ import org.protege.ai.api.AgentToolFactory;
 import org.protege.editor.owl.OWLEditorKit;
 
 /** Supplies a live ontology lookup rather than capturing the current ontology. */
-public final class OntologyCountsToolFactory implements AgentToolFactory<OntologyCountsArguments, OntologyCountsResult> {
+public final class OntologyCountsToolFactory implements AgentToolFactory<OntologyCountsArguments> {
     @Override
-    public AgentTool<OntologyCountsArguments, OntologyCountsResult> createTool(OWLEditorKit editorKit) {
+    public AgentTool<OntologyCountsArguments> createTool(OWLEditorKit editorKit) {
         return new OntologyCountsTool(editorKit.getOWLModelManager()::getActiveOntology);
     }
 }

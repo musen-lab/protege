@@ -1,5 +1,6 @@
 package org.protege.ai.core;
 
+import com.github.jsonldjava.shaded.com.google.common.collect.ImmutableList;
 import org.protege.ai.api.AgentTool;
 import org.protege.ai.core.plugin.AgentToolPlugin;
 import org.protege.ai.core.plugin.AgentToolPluginLoader;
@@ -22,7 +23,7 @@ public final class AgentToolRegistry extends OWLEditorKitHook implements ToolReg
 
     private static final Logger logger = LoggerFactory.getLogger(AgentToolRegistry.class);
 
-    private record Entry(String sourceId, AgentTool<?, ?> tool) {}
+    private record Entry(String sourceId, AgentTool<?> tool) {}
 
     private final Map<String, Entry> tools = new LinkedHashMap<>();
     private final Map<String, String> claimedNames = new LinkedHashMap<>();
@@ -36,7 +37,7 @@ public final class AgentToolRegistry extends OWLEditorKitHook implements ToolReg
     }
 
     /** Creates a standalone registry, without desktop hook setup. */
-    public AgentToolRegistry(Iterable<? extends AgentToolPlugin<?, ?>> plugins) {
+    public AgentToolRegistry(Iterable<? extends AgentToolPlugin<?>> plugins) {
         hookManaged = false;
         plugins.forEach(this::register);
     }
@@ -80,9 +81,9 @@ public final class AgentToolRegistry extends OWLEditorKitHook implements ToolReg
     }
 
     /** Constructs tools to read metadata; rejects invalid or duplicate tools before initialization. */
-    public synchronized boolean register(AgentToolPlugin<?, ?> plugin) {
+    public synchronized boolean register(AgentToolPlugin<?> plugin) {
         requireAvailable();
-        AgentTool<?, ?> tool = null;
+        AgentTool<?> tool = null;
         String sourceId = "<unknown>";
         try {
             sourceId = Objects.requireNonNull(plugin.getId());
@@ -95,8 +96,7 @@ public final class AgentToolRegistry extends OWLEditorKitHook implements ToolReg
                 return false;
             }
             requireText(tool.getDescription(), "Tool description");
-            requireRootType(tool.getInputType(), "input");
-            requireRootType(tool.getOutputType(), "output");
+            requireInputType(tool.getInputType());
             tool.initialise();
             tools.put(name, new Entry(sourceId, tool));
             return true;
@@ -116,21 +116,23 @@ public final class AgentToolRegistry extends OWLEditorKitHook implements ToolReg
         return value;
     }
 
-    private static void requireRootType(Class<?> type, String label) {
-        Objects.requireNonNull(type, "Tool " + label + " type must not be null");
-        if (type.isPrimitive() || type.getTypeParameters().length != 0) {
-            throw new IllegalArgumentException("Tool " + label
-                    + " type must be a non-generic reference class; use a concrete wrapper for generic roots");
+    private static void requireInputType(Class<?> type) {
+        Objects.requireNonNull(type, "Tool input type must not be null");
+        if (!type.isRecord() || type.getTypeParameters().length != 0) {
+            throw new IllegalArgumentException("Tool input type must be a concrete, non-generic record");
         }
     }
 
     @Override
-    public synchronized List<? extends AgentTool<?, ?>> listTools() {
-        return tools.values().stream().map(Entry::tool).toList();
+    public synchronized List<String> listTools() {
+        return tools.values().stream()
+                .map(Entry::tool)
+                .map(AgentTool::getName)
+                .collect(ImmutableList.toImmutableList());
     }
 
     @Override
-    public synchronized Optional<AgentTool<?, ?>> findTool(String name) {
+    public synchronized Optional<AgentTool<?>> findTool(String name) {
         return Optional.ofNullable(tools.get(name)).map(Entry::tool);
     }
 
@@ -152,7 +154,7 @@ public final class AgentToolRegistry extends OWLEditorKitHook implements ToolReg
         }
     }
 
-    private static void disposeTool(AgentTool<?, ?> tool, String sourceId) {
+    private static void disposeTool(AgentTool<?> tool, String sourceId) {
         try {
             tool.dispose();
         } catch (Exception | LinkageError e) {

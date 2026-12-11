@@ -11,55 +11,88 @@ import com.networknt.schema.SchemaLocation;
 import com.networknt.schema.SchemaValidatorsConfig;
 import com.networknt.schema.SpecVersion;
 import com.networknt.schema.resource.ClasspathSchemaLoader;
-import org.protege.ai.api.ToolFailure.Detail;
 
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Collectors;
 
-/** A compiled schema and omission handling for one argument or result contract. */
-final class ToolJsonSchema {
+/**
+ * A prepared input type and its matching schema/default policy, reusable across processor calls.
+ * The factory derives the schema from the same type later used for DTO binding;
+ * callers cannot supply an unrelated schema or expose mutable schema state.
+ */
+public final class AgentToolInputContract<I extends Record> {
 
+    private final Class<I> inputType;
     private final JsonNode document;
     private final JsonSchema validator;
 
-    ToolJsonSchema(ObjectMapper mapper, String schema) {
+    private AgentToolInputContract(Class<I> inputType, JsonNode document, JsonSchema validator) {
+        this.inputType = inputType;
+        this.document = document;
+        this.validator = validator;
+        checkDefaults(document, new JsonNodePath(PathType.JSON_POINTER));
+    }
+
+    /** Generates and compiles the contract once; rejects unsupported types and invalid defaults. */
+    public static <I extends Record> AgentToolInputContract<I> forType(Class<I> inputType) {
+        Objects.requireNonNull(inputType, "Input type must not be null");
+        ObjectMapper mapper = ToolJsonConfiguration.createInputMapper();
+        String schema = new AgentToolInputSchemaGenerator(mapper).generateInputSchema(inputType);
+        JsonNode document;
         try {
             document = mapper.readTree(schema);
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             throw new IllegalArgumentException("Invalid generated tool schema", e);
         }
+        return new AgentToolInputContract<>(inputType, document, compile(document));
+    }
+
+    /** The only Java type this contract can prepare arguments for. */
+    public Class<I> inputType() {
+        return inputType;
+    }
+
+    /** Returns a JSON description, never the owned mutable schema tree. */
+    public String schemaJson() {
+        return document.toString();
+    }
+
+    private static JsonSchema compile(JsonNode document) {
         // Swing's context class loader cannot see resources private to this OSGi bundle.
         var factory = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012,
                 builder -> builder.schemaLoaders(loaders -> loaders.add(
-                        new ClasspathSchemaLoader(ToolJsonSchema.class::getClassLoader))));
+                        new ClasspathSchemaLoader(AgentToolInputContract.class::getClassLoader))));
         var meta = factory.getSchema(SchemaLocation.of("https://json-schema.org/draft/2020-12/schema"));
         var errors = meta.validate(document);
         if (!errors.isEmpty()) {
             throw new IllegalArgumentException("Invalid generated tool schema: " + errors);
         }
         // Draft 2020-12 treats formats as annotations unless assertions are enabled.
-        validator = factory.getSchema(document, SchemaValidatorsConfig.builder()
+        var validator = factory.getSchema(document, SchemaValidatorsConfig.builder()
                 .formatAssertionsEnabled(true).pathType(PathType.JSON_POINTER).build());
         validator.initializeValidators();
-        checkDefaults(document, new JsonNodePath(PathType.JSON_POINTER));
+        return validator;
     }
 
-    String violations(JsonNode value) {
-        return details(value).stream().map(Detail::message).collect(Collectors.joining("; "));
-    }
-
-    List<Detail> details(JsonNode value) {
+    /**
+     * Applies defaults to the supplied input tree in place, then validates it against this contract.
+     * Default changes remain in the tree even when validation fails. Explicit JSON nulls are
+     * not replaced by defaults. This operation does not bind a DTO or invoke a tool.
+     *
+     * @param value the JSON input tree to modify and validate
+     * @return up to three sorted validation error messages; an empty list when the input is valid
+     */
+    public List<String> applyDefaultsAndValidate(JsonNode value) {
+        applyInputDefaults(value);
         return validator.validate(value).stream()
-                .map(message -> new Detail(message.getInstanceLocation().toString(), message.getMessage()))
-                .sorted(Comparator.comparing(Detail::field).thenComparing(Detail::message))
-                .limit(3).toList();
+                .map(message -> message.getInstanceLocation() + ": " + message.getMessage())
+                .sorted().limit(3).toList();
     }
 
-    void applyInputDefaults(JsonNode value) {
+    private void applyInputDefaults(JsonNode value) {
         applyDefaults(value, document, Collections.newSetFromMap(new IdentityHashMap<>()));
     }
 

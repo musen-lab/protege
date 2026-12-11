@@ -7,7 +7,7 @@ import java.util.Optional;
 public interface ToolRegistry {
 
     /** Returns a read-only snapshot of registered tools; the registry owns their lifecycle. */
-    List<? extends AgentTool<?, ?>> listTools();
+    List<String> listTools();
 
-    Optional<AgentTool<?, ?>> findTool(String name);
+    Optional<AgentTool<?>> findTool(String name);
 }

@@ -16,7 +16,11 @@ import com.github.victools.jsonschema.generator.SchemaGenerator;
 import com.github.victools.jsonschema.generator.SchemaGeneratorConfigBuilder;
 import com.github.victools.jsonschema.generator.SchemaVersion;
 import com.github.victools.jsonschema.module.jackson.JacksonModule;
-import org.semanticweb.owlapi.model.OWLClass;
+import org.semanticweb.owlapi.change.OWLOntologyChangeData;
+import org.semanticweb.owlapi.change.OWLOntologyChangeRecord;
+import org.semanticweb.owlapi.model.OWLImportsDeclaration;
+import org.semanticweb.owlapi.model.OWLOntologyChange;
+import org.semanticweb.owlapi.model.OWLOntologyID;
 import org.semanticweb.owlapi.model.OWLObject;
 
 import java.lang.reflect.AnnotatedElement;
@@ -29,8 +33,12 @@ import java.util.Optional;
 import java.util.Objects;
 import java.util.Set;
 
-/** Generates schemas only for types and annotations with a defined JSON representation. */
-final class ToolSchemaGenerator {
+/**
+ * Describes concrete, non-generic Java record tool inputs as JSON Schema.
+ * Components use supported plain Java values, not OWL types. This class does not
+ * serialize values, describe outputs, execute tools, or require an editor kit.
+ */
+public final class AgentToolInputSchemaGenerator {
 
     private static final Set<Class<?>> SCALARS = Set.of(String.class, boolean.class, Boolean.class,
             byte.class, Byte.class, short.class, Short.class, int.class, Integer.class,
@@ -40,7 +48,11 @@ final class ToolSchemaGenerator {
     private final ObjectMapper mapper;
     private final SchemaGenerator generator;
 
-    ToolSchemaGenerator(ObjectMapper mapper) {
+    public AgentToolInputSchemaGenerator() {
+        this(ToolJsonConfiguration.createInputMapper());
+    }
+
+    AgentToolInputSchemaGenerator(ObjectMapper mapper) {
         this.mapper = mapper;
         var config = new SchemaGeneratorConfigBuilder(mapper, SchemaVersion.DRAFT_2020_12, OptionPreset.PLAIN_JSON)
                 .with(new JacksonModule())
@@ -48,14 +60,14 @@ final class ToolSchemaGenerator {
                         Option.FIELDS_DERIVED_FROM_ARGUMENTFREE_METHODS,
                         Option.NULLABLE_ARRAY_ITEMS_ALLOWED,
                         Option.FORBIDDEN_ADDITIONAL_PROPERTIES_BY_DEFAULT);
-        config.forFields().withRequiredCheck(ToolPropertyRules::required)
-                .withCustomDefinitionProvider(ToolPropertyRules::collectionSchema)
-                .withNullableCheck(ToolPropertyRules::nullable)
-                .withDefaultResolver(field -> ToolPropertyRules.defaultValue(field, mapper));
-        config.forMethods().withRequiredCheck(ToolPropertyRules::required)
-                .withCustomDefinitionProvider(ToolPropertyRules::collectionSchema)
-                .withNullableCheck(ToolPropertyRules::nullable)
-                .withDefaultResolver(method -> ToolPropertyRules.defaultValue(method, mapper))
+        config.forFields().withRequiredCheck(AgentToolInputAnnotationPolicy::required)
+                .withCustomDefinitionProvider(AgentToolInputAnnotationPolicy::collectionSchema)
+                .withNullableCheck(AgentToolInputAnnotationPolicy::nullable)
+                .withDefaultResolver(field -> AgentToolInputAnnotationPolicy.defaultValue(field, mapper));
+        config.forMethods().withRequiredCheck(AgentToolInputAnnotationPolicy::required)
+                .withCustomDefinitionProvider(AgentToolInputAnnotationPolicy::collectionSchema)
+                .withNullableCheck(AgentToolInputAnnotationPolicy::nullable)
+                .withDefaultResolver(method -> AgentToolInputAnnotationPolicy.defaultValue(method, mapper))
                 .withIgnoreCheck(method -> getterProperty(method).isEmpty())
                 .withPropertyNameOverrideResolver(method -> getterProperty(method)
                         .map(BeanPropertyDefinition::getName).orElse(null));
@@ -64,14 +76,6 @@ final class ToolSchemaGenerator {
                 .withNumberInclusiveMaximumResolver(type -> upperBound(type.getType().getErasedType()));
         // Use the mapper's enum names, including individually renamed constants.
         config.forTypesInGeneral().withCustomDefinitionProvider((type, context) -> {
-            if (type.getErasedType() == OWLClass.class) {
-                // Inline this scalar so collection-item nullability is not lost in a deferred reference.
-                return new CustomDefinition(mapper.createObjectNode()
-                        .put("type", "string").put("format", "iri")
-                        // The validator's IRI fallback accepts "//" and invalid schemes such as "1:".
-                        .put("pattern", "^[A-Za-z][A-Za-z0-9+.-]*:"),
-                        CustomDefinition.INLINE_DEFINITION, CustomDefinition.INCLUDING_ATTRIBUTES);
-            }
             Object[] constants = type.getErasedType().getEnumConstants();
             if (constants == null) {
                 return null;
@@ -121,13 +125,14 @@ final class ToolSchemaGenerator {
         return upper.negate().subtract(BigDecimal.ONE);
     }
 
-    String generate(Class<?> type) {
+    /** Generates a concrete, non-generic input record's schema; OWL types are rejected, including nested fields. */
+    public String generateInputSchema(Class<?> type) {
         Objects.requireNonNull(type, "Schema type must not be null");
+        if (!type.isRecord()) {
+            throw unsupported("tool input must be a concrete record: " + type.getName());
+        }
         if (type.getTypeParameters().length != 0) {
             throw unsupported("generic root " + type.getName() + "; use a concrete wrapper class");
-        }
-        if (type.isPrimitive()) {
-            throw unsupported("primitive root " + type.getName() + "; use its wrapper class");
         }
         checkType(mapper.constructType(type), new HashSet<>());
         return generator.generateSchema(type).toString();
@@ -138,7 +143,12 @@ final class ToolSchemaGenerator {
             return;
         }
         Class<?> raw = type.getRawClass();
-        if (SCALARS.contains(raw) || raw == OWLClass.class) {
+        if (OWLObject.class.isAssignableFrom(raw) || OWLOntologyChange.class.isAssignableFrom(raw)
+                || OWLOntologyChangeData.class.isAssignableFrom(raw) || raw == OWLOntologyID.class
+                || OWLImportsDeclaration.class.isAssignableFrom(raw) || raw == OWLOntologyChangeRecord.class) {
+            throw unsupported("OWL input type " + raw.getName() + "; use plain Java fields and convert inside execute()");
+        }
+        if (SCALARS.contains(raw)) {
             return;
         }
         if (raw == List.class || raw.isArray() && raw != byte[].class && raw != char[].class) {
@@ -146,7 +156,6 @@ final class ToolSchemaGenerator {
             return;
         }
         if (raw == byte[].class || raw == char[].class || raw == Object.class
-                || OWLObject.class.isAssignableFrom(raw)
                 || raw.getName().startsWith("java.") || raw.isInterface()
                 || JsonSerializable.class.isAssignableFrom(raw)
                 || Modifier.isAbstract(raw.getModifiers())) {

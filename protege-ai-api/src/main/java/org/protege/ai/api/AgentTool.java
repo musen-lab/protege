@@ -3,9 +3,9 @@ package org.protege.ai.api;
 import org.protege.editor.core.plugin.ProtegePluginInstance;
 
 /**
- * An operation that an agent can call using typed Java input and output.
+ * An operation that accepts a concrete input record and reports a structured outcome.
  */
-public interface AgentTool<I, O> extends ProtegePluginInstance {
+public interface AgentTool<I extends Record> extends ProtegePluginInstance {
 
     /** Returns the name callers use to find this tool. It must not be null or blank. */
     String getName();
@@ -16,17 +16,13 @@ public interface AgentTool<I, O> extends ProtegePluginInstance {
     /**
      * Returns the class of the object passed to execute(); never null.
      *
-     * Use a non-generic reference type, such as SearchInput.class. To accept a
+     * Use a concrete, non-generic record, such as SearchInput.class. To accept a
      * list, use a wrapper record with a typed list field rather than List.class.
      * Fields inside the wrapper may use types such as {@code List<SearchResult>}.
+     * Input fields must be plain Java values, not OWL API objects. Convert IRI strings
+     * and other references to OWL objects inside execute().
      */
     Class<I> getInputType();
-
-    /**
-     * Returns the class of the object returned by execute(); never null.
-     * The same type rules apply as for getInputType().
-     */
-    Class<O> getOutputType();
 
     /**
      * Performs the operation on the calling thread.
@@ -35,13 +31,16 @@ public interface AgentTool<I, O> extends ProtegePluginInstance {
      * shared mutable state. Callers must keep slow work off the UI thread and
      * coordinate execution with disposal.
      *
+     * Do not mutate returned wrappers, collections, or OWL change descriptions after
+     * returning them. Referenced ontologies remain live context; returning a change
+     * does not apply it. The tool must state whether its changes are proposed or applied.
+     *
      * @param arguments the input object described by getInputType()
-     * @return a non-null result of the type described by getOutputType(). Prefer records with
-     * immutable contents and unmodifiable collections.
-     * @throws AgentToolException for an expected failure, with a message safe to show the caller
-     * @throws Exception if the operation fails; callers are responsible for handling exceptions
+     * @return Success with a message and optional result record, or Failed for an expected
+     * problem. Messages must be safe to show the model and explain the actual outcome.
+     * @throws Exception for unexpected execution failures; the agent boundary handles these
      */
-    O execute(I arguments) throws Exception;
+    AgentToolResult<?> execute(I arguments) throws Exception;
 
     /**
      * Starts lifecycle work, such as registering listeners, after metadata validation.

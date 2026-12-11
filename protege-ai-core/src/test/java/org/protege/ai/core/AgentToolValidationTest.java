@@ -25,17 +25,20 @@ public class AgentToolValidationTest {
     public record RecursiveDefault(@JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "{}") RecursiveDefault next) {}
 
     @Test
-    public void rejectsInvalidDeclarationsAtCodecConstruction() {
-        for (Class<?> input : List.of(RequiredDefault.class, OptionalWithoutValue.class, BadJson.class,
-                BadEnum.class, BadNull.class, BadNumber.class, NullablePrimitive.class, RecursiveDefault.class)) {
-            assertThrows(input.getName(), IllegalArgumentException.class, () -> new ToolJsonCodec<>(input, String.class));
+    public void rejectsInvalidDeclarationsWhenPreparingAnInputContract() {
+        for (Class<? extends Record> input : List.<Class<? extends Record>>of(RequiredDefault.class,
+                OptionalWithoutValue.class, BadJson.class, BadEnum.class, BadNull.class, BadNumber.class,
+                NullablePrimitive.class, RecursiveDefault.class)) {
+            assertThrows(input.getName(), IllegalArgumentException.class, () -> AgentToolInputContract.forType(input));
         }
+        assertThrows(NullPointerException.class, () -> AgentToolInputContract.forType(null));
+        assertThrows(IllegalArgumentException.class, () -> AgentToolInputContract.forType(Record.class));
+        assertThrows(IllegalArgumentException.class, () -> new AgentToolInputSchemaGenerator().generateInputSchema(String.class));
     }
 
     @Test
     public void schemasAdvertiseOptionalDefaultAndNullRules() throws Exception {
-        var codec = new ToolJsonCodec<>(Search.class, String.class);
-        var schema = new ObjectMapper().readTree(codec.schemas().inputSchema());
+        var schema = new ObjectMapper().readTree(new AgentToolInputSchemaGenerator().generateInputSchema(Search.class));
         assertEquals("[\"label\"]", schema.get("required").toString());
         assertEquals("ALL", schema.at("/properties/scope/default").asText());
         assertTrue(schema.at("/properties/note/type").toString().contains("null"));
@@ -43,45 +46,43 @@ public class AgentToolValidationTest {
 
     @Test
     public void loadsSchemaResourcesEvenWhenTheCallerCannotSeeThem() throws Exception {
-        Thread thread = Thread.currentThread();
-        ClassLoader previous = thread.getContextClassLoader();
+        var thread = Thread.currentThread();
+        var previous = thread.getContextClassLoader();
         try {
             thread.setContextClassLoader(new ClassLoader(null) {});
-            var codec = new ToolJsonCodec<>(Search.class, String.class);
-            assertEquals(new Search("Pizza", Scope.ALL, null), codec.readArguments("{\"label\":\"Pizza\"}"));
-        } finally {
-            thread.setContextClassLoader(previous);
-        }
+            var contract = AgentToolInputContract.forType(Search.class);
+            var processor = new AgentToolInputProcessor(new ToolJsonCodec());
+            assertEquals(new Search("Pizza", Scope.ALL, null), processor.process("{\"label\":\"Pizza\"}", contract));
+        } finally { thread.setContextClassLoader(previous); }
     }
 
     @Test
     public void appliesDefaultsAndRejectsMalformedOrMismatchedInput() throws Exception {
-        var codec = new ToolJsonCodec<>(Search.class, String.class);
-        assertEquals(new Search("Pizza", Scope.ALL, null), codec.readArguments("{\"label\":\"Pizza\"}"));
+        var contract = AgentToolInputContract.forType(Search.class);
+        var processor = new AgentToolInputProcessor(new ToolJsonCodec());
+        assertEquals(new Search("Pizza", Scope.ALL, null), processor.process("{\"label\":\"Pizza\"}", contract));
         assertEquals(new Search("Pizza", Scope.DIRECT, null),
-                codec.readArguments("{\"label\":\"Pizza\",\"scope\":\"DIRECT\",\"note\":null}"));
-        assertThrows(InvalidToolArgumentsException.class, () -> codec.readArguments(null));
+                processor.process("{\"label\":\"Pizza\",\"scope\":\"DIRECT\",\"note\":null}", contract));
+        assertThrows(InvalidToolArgumentsException.class, () -> processor.process(null, contract));
         for (String input : List.of("", "not json", "null", "{}", "{\"label\":null}",
                 "{\"label\":42}", "{\"label\":\"Pizza\",\"scope\":null}",
-                "{\"label\":\"Pizza\",\"scope\":\"WRONG\"}",
-                "{\"label\":\"Pizza\",\"extra\":true}",
+                "{\"label\":\"Pizza\",\"scope\":\"WRONG\"}", "{\"label\":\"Pizza\",\"extra\":true}",
                 "{\"label\":\"Pizza\",\"label\":\"Other\"}", "{\"label\":\"Pizza\"} {}")) {
-            assertThrows(input, InvalidToolArgumentsException.class, () -> codec.readArguments(input));
+            assertThrows(input, InvalidToolArgumentsException.class, () -> processor.process(input, contract));
         }
-        var error = assertThrows(InvalidToolArgumentsException.class, () -> codec.readArguments("{\"label\":null}"));
-        assertFalse(error.details().isEmpty());
-        assertThrows(UnsupportedOperationException.class, () -> error.details().clear());
+        var error = assertThrows(InvalidToolArgumentsException.class, () -> processor.process("{\"label\":null}", contract));
+        assertTrue(error.getMessage().contains("/label"));
     }
 
     public record Child(@JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "3") int count) {}
     public record Parent(@JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "[{}]") List<Child> children) {}
 
     @Test
-    public void defaultsAreNotSharedAcrossConversions() throws Exception {
-        var codec = new ToolJsonCodec<>(Parent.class, Parent.class);
-        var first = codec.readArguments("{}");
-        first.children().clear();
-        assertEquals(List.of(new Child(3)), codec.readArguments("{}").children());
+    public void defaultsAreNotSharedAcrossCalls() throws Exception {
+        var contract = AgentToolInputContract.forType(Parent.class);
+        var processor = new AgentToolInputProcessor(new ToolJsonCodec());
+        processor.process("{}", contract).children().clear();
+        assertEquals(List.of(new Child(3)), processor.process("{}", contract).children());
     }
 
     public record Count(int count) {}
@@ -89,15 +90,15 @@ public class AgentToolValidationTest {
     public record DefaultResult(@JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "\"ALL\"") Scope scope) {}
 
     @Test
-    public void validatesNumericInputAndDoesNotRepairInvalidOutput() throws Exception {
-        var codec = new ToolJsonCodec<>(Count.class, Strings.class);
-        assertEquals(new Count(7), codec.readArguments("{\"count\":7.0}"));
+    public void validatesInputButKeepsOutputSerializationPolicyFree() throws Exception {
+        var contract = AgentToolInputContract.forType(Count.class);
+        var processor = new AgentToolInputProcessor(new ToolJsonCodec());
+        assertEquals(new Count(7), processor.process("{\"count\":7.0}", contract));
         for (String value : List.of("\"7\"", "7.1", "2147483648", "null")) {
-            assertThrows(InvalidToolArgumentsException.class, () -> codec.readArguments("{\"count\":" + value + "}"));
+            assertThrows(InvalidToolArgumentsException.class, () -> processor.process("{\"count\":" + value + "}", contract));
         }
-        assertEquals("{\"values\":[\"Pizza\"]}", codec.writeResult(new Strings(List.of("Pizza"))));
-        assertThrows(IllegalArgumentException.class, () -> codec.writeResult(new Strings(java.util.Arrays.asList("Pizza", null))));
-        var defaults = new ToolJsonCodec<>(String.class, DefaultResult.class);
-        assertThrows(IllegalArgumentException.class, () -> defaults.writeResult(new DefaultResult(null)));
+        var serializer = new ToolJsonCodec();
+        assertEquals("{\"values\":[\"Pizza\",null]}", serializer.serialize(new Strings(java.util.Arrays.asList("Pizza", null))));
+        assertEquals("{\"scope\":null}", serializer.serialize(new DefaultResult(null)));
     }
 }

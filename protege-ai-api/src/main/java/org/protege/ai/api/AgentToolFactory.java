@@ -10,7 +10,7 @@ import org.protege.editor.owl.OWLEditorKit;
  * retaining resources that need cleanup: the host does not initialize
  * or dispose factories.
  */
-public interface AgentToolFactory<I, O> {
+public interface AgentToolFactory<I extends Record> {
 
     /**
      * Creates a new tool with all required dependencies supplied.
@@ -28,5 +28,5 @@ public interface AgentToolFactory<I, O> {
      * @return a new tool; never null
      * @throws Exception if the tool cannot be created
      */
-    AgentTool<I, O> createTool(OWLEditorKit editorKit) throws Exception;
+    AgentTool<I> createTool(OWLEditorKit editorKit) throws Exception;
 }

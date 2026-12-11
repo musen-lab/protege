@@ -19,9 +19,9 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
 /** The same property rules feed schema discovery and invocation validation. */
-final class ToolPropertyRules {
+final class AgentToolInputAnnotationPolicy {
 
-    private ToolPropertyRules() {}
+    private AgentToolInputAnnotationPolicy() {}
 
     /** Preserve type-use annotations at every list or array depth. */
     static CustomPropertyDefinition collectionSchema(MemberScope<?, ?> member, SchemaGenerationContext context) {

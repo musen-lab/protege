@@ -1,11 +1,19 @@
 package org.protege.ai.core.json;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import com.fasterxml.jackson.annotation.OptBoolean;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import org.junit.Test;
+import org.protege.ai.api.AgentToolResult;
+import org.protege.ai.api.ToolNullable;
+import org.protege.ai.core.AgentToolResults;
 import org.protege.ai.core.InvalidToolArgumentsException;
+import org.protege.ai.core.AgentToolInputContract;
+import org.protege.ai.core.AgentToolInputProcessor;
+import org.protege.ai.core.AgentToolInputSchemaGenerator;
 import org.protege.ai.core.ToolJsonCodec;
 
 import java.math.BigDecimal;
@@ -13,22 +21,30 @@ import java.util.List;
 
 import static org.junit.Assert.*;
 
-/** Exercises the public conversion API from outside its implementation package. */
 public class ToolJsonCodecTest {
     public record Input(String query) {}
     public record Output(List<String> results) {}
-    public record DecimalInput(
-            @JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "0.12345678901234567890123456789")
-            BigDecimal amount) {}
+    public record AnnotatedInput(@JsonProperty("q") @JsonPropertyDescription("Text to search") String query) {}
+    public record AnnotatedOutput(@JsonProperty("matches") List<String> results) {}
+    public record NestedOutput(AnnotatedOutput item, AnnotatedOutput[] array, List<AnnotatedOutput> list) {}
+    public record OutputWithoutSchema(@JsonIgnore String internal,
+            @JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "not-json") String value) {}
+    public record DecimalInput(@JsonProperty(isRequired = OptBoolean.FALSE,
+            defaultValue = "0.12345678901234567890123456789") BigDecimal amount) {}
+    public record DefaultInput(@JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "\"fallback\"")
+                               @ToolNullable String value) {}
+    public record Count(int value) {}
+    public enum Scope { DIRECT, ALL }
+    public record EnumInput(Scope scope) {}
     public record CheckedInput(String value) {
         public CheckedInput {
-            if (value.equals("bad")) { throw new IllegalArgumentException("private constructor detail"); }
+            if ("bad".equals(value)) throw new IllegalArgumentException("private constructor detail");
         }
     }
     public static class ReadOnceResult {
         int reads;
         public String getValue() {
-            if (++reads > 1) { throw new IllegalStateException("Read twice"); }
+            if (++reads > 1) throw new IllegalStateException("Read twice");
             return "value";
         }
     }
@@ -37,53 +53,117 @@ public class ToolJsonCodecTest {
     }
 
     @Test
-    public void convertsDeclaredClassesWithoutToolsPluginsOrRegistry() throws Exception {
-        var codec = new ToolJsonCodec<>(Input.class, Output.class);
-        assertEquals(new Input("Pizza"), codec.readArguments("{\"query\":\"Pizza\"}"));
-        assertEquals("{\"results\":[\"Pizza\"]}", codec.writeResult(new Output(List.of("Pizza"))));
-        assertSame(codec.schemas(), codec.schemas());
-        assertTrue(codec.schemas().inputSchema().contains("query"));
-        assertTrue(codec.schemas().outputSchema().contains("results"));
-        assertFalse(codec.schemas().outputSchema().contains("query"));
+    public void roundTripsRecordsAndAnnotatedProperties() throws Exception {
+        var codec = new ToolJsonCodec();
+        var input = new Input("Pizza");
+        assertEquals(input, codec.deserialize(codec.serialize(input), Input.class));
+        var annotated = new AnnotatedInput("Pizza");
+        assertEquals("{\"q\":\"Pizza\"}", codec.serialize(annotated));
+        assertEquals(annotated, codec.deserialize(codec.serialize(annotated), AnnotatedInput.class));
+        var schema = JsonMapper.builder().build().readTree(
+                new AgentToolInputSchemaGenerator().generateInputSchema(AnnotatedInput.class));
+        assertEquals("Text to search", schema.at("/properties/q/description").asText());
+        assertFalse(schema.path("properties").has("query"));
+        assertEquals(annotated, new AgentToolInputProcessor(codec).process(
+                codec.serialize(annotated), AgentToolInputContract.forType(AnnotatedInput.class)));
     }
 
     @Test
-    public void preservesDecimalDefaultPrecision() throws Exception {
-        var codec = new ToolJsonCodec<>(DecimalInput.class, DecimalInput.class);
-        var expected = new BigDecimal("0.12345678901234567890123456789");
-        assertEquals(expected, codec.readArguments("{}").amount());
-        var mapper = JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build();
-        var schema = mapper.readTree(codec.schemas().inputSchema());
-        assertEquals(0, expected.compareTo(schema.at("/properties/amount/default").decimalValue()));
+    public void roundTripsNestedDtosArraysAndTypedCollections() throws Exception {
+        var codec = new ToolJsonCodec();
+        var item = new AnnotatedOutput(List.of("Pizza", "Pasta"));
+        var original = new NestedOutput(item, new AnnotatedOutput[]{item}, List.of(item));
+        String serialized = codec.serialize(original);
+        var restored = codec.deserialize(serialized, NestedOutput.class);
+        assertEquals(item, restored.item());
+        assertArrayEquals(original.array(), restored.array());
+        assertEquals(original.list(), restored.list());
+        assertEquals(serialized, codec.serialize(restored));
+        var json = JsonMapper.builder().build().readTree(codec.serialize(AgentToolResult.success(original)));
+        assertEquals("Pizza", json.at("/payload/item/matches/0").asText());
+        assertEquals(json.at("/payload/item"), json.at("/payload/array/0"));
+        assertEquals(json.at("/payload/item"), json.at("/payload/list/0"));
+        assertFalse(json.at("/payload/item").has("results"));
     }
 
     @Test
-    public void validatesConstructorArgumentsAndOutputValues() {
-        assertThrows(NullPointerException.class, () -> new ToolJsonCodec<>(null, String.class));
-        assertThrows(NullPointerException.class, () -> new ToolJsonCodec<>(String.class, null));
-        assertThrows(NullPointerException.class, () -> new ToolJsonCodec<>(String.class, String.class, null));
-        var codec = new ToolJsonCodec<>(String.class, String.class);
-        assertThrows(NullPointerException.class, () -> codec.writeResult(null));
-        assertThrows(IllegalArgumentException.class, () -> new ToolJsonCodec<>(List.class, String.class));
+    public void serializesCurrentSuccessAndFailurePayloadsWithoutOldEnvelope() throws Exception {
+        var codec = new ToolJsonCodec();
+        var mapper = JsonMapper.builder().build();
+        var success = mapper.readTree(codec.serialize(AgentToolResult.success(new Output(List.of("Pizza")))));
+        assertEquals(1, success.size());
+        assertEquals("Pizza", success.at("/payload/results/0").asText());
+        var failure = mapper.readTree(codec.serialize(AgentToolResults.invalidInput("Provide a query.")));
+        assertEquals(1, failure.size());
+        assertEquals("INVALID_INPUT", failure.at("/payload/errorCode").asText());
+        assertEquals("Provide a query.", failure.at("/payload/errorMessage").asText());
+        assertEquals("{\"payload\":null}", codec.serialize(AgentToolResult.failed(null)));
     }
 
     @Test
-    public void publicInputErrorsDoNotExposeConstructorMessages() {
-        var codec = new ToolJsonCodec<>(CheckedInput.class, String.class);
-        var error = assertThrows(InvalidToolArgumentsException.class,
-                () -> codec.readArguments("{\"value\":\"bad\"}"));
+    public void rejectsMalformedJsonAndWrongTypesWithSafeMessages() {
+        var codec = new ToolJsonCodec();
+        for (String json : List.of("", "not json", "{} {}", "[]", "{\"query\":42}",
+                "{\"query\":\"first\",\"query\":\"second\"}", "{\"query\":\"Pizza\",\"extra\":true}")) {
+            assertThrows(json, IllegalArgumentException.class, () -> codec.deserialize(json, Input.class));
+        }
+        assertThrows(IllegalArgumentException.class, () -> codec.deserialize("{\"value\":\"7\"}", Count.class));
+        assertThrows(IllegalArgumentException.class, () -> codec.deserialize("{\"value\":null}", Count.class));
+        assertThrows(IllegalArgumentException.class, () -> codec.deserialize("{\"scope\":0}", EnumInput.class));
+        var error = assertThrows(IllegalArgumentException.class,
+                () -> codec.deserialize("{\"value\":\"bad\"}", CheckedInput.class));
         assertFalse(error.getMessage().contains("private constructor detail"));
-        assertTrue(error.details().isEmpty());
+        assertThrows(NullPointerException.class, () -> codec.deserialize(null, Input.class));
+        assertThrows(NullPointerException.class, () -> codec.deserialize("{}", null));
     }
 
     @Test
-    public void serializesOutputOnceAndReportsBindingFailureWithoutCheckedJacksonExceptions() {
-        var codec = new ToolJsonCodec<>(String.class, ReadOnceResult.class);
+    public void defaultsAndToolValidationRemainSeparateFromDtoBinding() throws Exception {
+        var codec = new ToolJsonCodec();
+        assertNull(codec.deserialize("{}", DefaultInput.class).value());
+        var contract = AgentToolInputContract.forType(DefaultInput.class);
+        var processor = new AgentToolInputProcessor(codec);
+        assertEquals("fallback", processor.process("{}", contract).value());
+        assertNull(processor.process("{\"value\":null}", contract).value());
+        assertEquals(new Count(7), codec.deserialize("{\"value\":7.0}", Count.class));
+        assertThrows(InvalidToolArgumentsException.class,
+                () -> processor.process("{\"value\":7.1}", AgentToolInputContract.forType(Count.class)));
+        assertEquals("{\"value\":null}", codec.serialize(new OutputWithoutSchema("private", null)));
+    }
+
+    @Test
+    public void decimalsAndNullValuesKeepTheirExistingRepresentation() throws Exception {
+        var codec = new ToolJsonCodec();
+        var expected = new BigDecimal("0.12345678901234567890123456789");
+        assertEquals(expected, new AgentToolInputProcessor(codec).process(
+                "{}", AgentToolInputContract.forType(DecimalInput.class)).amount());
+        var value = new DecimalInput(expected);
+        assertEquals(value, codec.deserialize(codec.serialize(value), DecimalInput.class));
+        var mapper = JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build();
+        var schema = mapper.readTree(new AgentToolInputSchemaGenerator().generateInputSchema(DecimalInput.class));
+        assertEquals(0, expected.compareTo(schema.at("/properties/amount/default").decimalValue()));
+        assertEquals("null", codec.serialize(null));
+        assertNull(codec.deserialize("null", Input.class));
+        assertEquals("{\"results\":null}", codec.serialize(new Output(null)));
+    }
+
+    @Test
+    public void argumentBindingStillHidesConstructorFailureDetails() {
+        var processor = new AgentToolInputProcessor(new ToolJsonCodec());
+        var contract = AgentToolInputContract.forType(CheckedInput.class);
+        var error = assertThrows(InvalidToolArgumentsException.class,
+                () -> processor.process("{\"value\":\"bad\"}", contract));
+        assertFalse(error.getMessage().contains("private constructor detail"));
+        assertThrows(NoSuchMethodException.class, () -> InvalidToolArgumentsException.class.getMethod("details"));
+    }
+
+    @Test
+    public void serializesOnceAndReportsGenuineSerializationFailures() {
+        var codec = new ToolJsonCodec();
         var result = new ReadOnceResult();
-        assertEquals("{\"value\":\"value\"}", codec.writeResult(result));
+        assertEquals("{\"value\":\"value\"}", codec.serialize(result));
         assertEquals(1, result.reads);
-        var broken = new ToolJsonCodec<>(String.class, BrokenResult.class);
-        var error = assertThrows(IllegalArgumentException.class, () -> broken.writeResult(new BrokenResult()));
+        var error = assertThrows(IllegalArgumentException.class, () -> codec.serialize(new BrokenResult()));
         assertFalse(error.getMessage().contains("private serialization detail"));
     }
 }
