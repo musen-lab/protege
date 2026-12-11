@@ -1,36 +1,64 @@
 # Agent tools
 
-Plugins contribute tools. Each ontology window has its own registry and tool
-instances. The registry provides registration, discovery, and lifecycle management;
-it does not execute tools or depend on JSON conversion. `ToolJsonCodec` is a
-separate class in core that generates schemas and converts values from declared
-Java classes. Agents/adapters choose when to create codecs.
+Tools accept concrete input records and return domain-neutral `AgentToolResult`
+outcomes. Protégé loads tools once per ontology window. JSON argument reading,
+result serialization, and agent-framework orchestration are separate concerns.
 
-| Module | Purpose |
+| Component | Responsibility |
 | --- | --- |
-| `protege-ai-api` | Interfaces used by tools and agents |
-| `protege-ai-core` | Plugin discovery, registry, and JSON schemas |
-| `protege-ai-example` | Example tools and their contributed factories |
+| `AgentTool<I extends Record>` | Name, description, input record class, execution, and lifecycle. |
+| `AgentToolFactory<I extends Record>` | Construct a fresh configured tool with its required dependencies. |
+| `AgentToolResult<T>` | `Success<T>` or `Failed<T>`, each carrying an application-defined payload. |
+| `AgentToolRegistry` | Eager per-window loading, basic metadata checks, lookup, and disposal. |
+| `AgentToolInputSchemaGenerator` | Generate JSON Schema for a concrete, non-generic tool-input record only. |
+| `AgentToolInputContract<I extends Record>` | Own one record type and its matching compiled schema, default policy and validation. |
+| `AgentToolInputProcessor` | Stateless parsing, contract preparation and binding; codec injected once, typed contract supplied per call. |
+| `ToolJsonCodec` | Serialize DTO instances and deserialize JSON to a requested Java type; no schema/default policy. |
+| `OwlJsonSerializer` | Jackson-independent structural OWL output via OWL API visitors and JSON-P. |
 
-These modules have no dependency on an AI framework. The API uses Protégé's editor
-modules for plugin lifecycle and window access; editor modules do not depend on AI.
+There is no dependency on an AI framework. The agent adapter chooses tools, prepares
+input contracts/schemas, executes calls, and returns serialized results to the model.
+There is no agent loop, history store, final-change selection, or implicit change application.
 
-## Add a tool
+## Tool contract
 
-Use the [example plugin](../protege-ai-example/README.md) as a reference.
+```java
+record CreateClassArguments(String iri, String label) {}
+record CreatedClass(String iri, String label) {}
 
-1. Define non-generic root Java input and output types using the
-   [supported types](docs/tool-contract.md#supported-types). Wrapper records may
-   contain typed collections such as `List<SearchResult>`.
-2. Expose metadata directly through `getName()`, `getDescription()`,
-   `getInputType()`, and `getOutputType()`. Return explicit `Class<I>` and `Class<O>`
-   tokens; the host does not infer generic arguments from implementation classes.
-3. Implement `AgentTool<I, O>`, using constructor injection for required dependencies.
-   Its own `execute` method accepts Java input and returns Java output.
-4. Implement `AgentToolFactory<I, O>` with a public, cheap, no-argument constructor.
-   Its `createTool(editorKit)` method returns a fresh, fully configured but
-   uninitialized tool. Tool classes do not require no-argument constructors or setup methods.
-5. Register the factory class in `plugin.xml`:
+// Within execute(), after the operation actually succeeds:
+return AgentToolResult.success(new CreatedClass(iri, label));
+
+// No additional data:
+return AgentToolResults.success("Saved successfully.");
+
+// Expected operational problem:
+return AgentToolResults.invalidInput("Provide an absolute IRI.");
+```
+
+Both outcomes expose `payload()`. Inspect `Success<?>` or `Failed<?>` for the outcome;
+there are no common status/message fields. `AgentToolResults` provides message-only
+success and error-code/message failure payloads as conveniences.
+
+Payloads may be records, scalars, collections or null. Keep model-facing values safe
+and truthful; do not mutate returned contents. Referenced ontologies remain live context.
+
+Expected problems return `Failed`. Unexpected exceptions may propagate from
+`execute()` for the agent boundary to log and translate safely. The deprecated
+`AgentToolException` exists only for legacy callers; it is not the new failure path.
+`ToolFailure`, `ToolExecutionResult`, and the unused `AgentToolSchemas` pair are removed.
+
+## Add a plugin
+
+1. Define a concrete, non-generic input record. Use supported plain Java fields,
+   not OWL input objects. JSON annotations can describe names, defaults and fields.
+2. Implement `AgentTool<InputRecord>` with `getName()`, `getDescription()`,
+   `getInputType()`, and `AgentToolResult execute(InputRecord)`.
+   There is no output type parameter or `getOutputType()`.
+3. Implement `AgentToolFactory<InputRecord>` with a public, cheap, no-argument
+   constructor. `createTool(editorKit)` returns a fresh configured but uninitialized
+   tool; use constructor injection for final dependencies.
+4. Register the factory in `plugin.xml`:
 
 ```xml
 <extension id="ClassReference" point="org.protege.ai.core.AgentTool">
@@ -38,118 +66,123 @@ Use the [example plugin](../protege-ai-example/README.md) as a reference.
 </extension>
 ```
 
-The factory assembles dependencies; tools can keep them in final fields. The host
-reads metadata from the returned tool, validates it, and calls `initialise()`.
-Rejected tools are disposed without initialization. If creation throws before
-returning a tool, the factory must clean up partially acquired resources itself.
-Factories have no managed lifecycle: do not retain owned resources on them.
-Shared services are borrowed and must not be disposed by tools.
+`AgentToolPlugin` is the concrete host descriptor, not another interface developers
+must implement. It loads the contributed factory through its bundle. Registry
+registration constructs the tool, validates name/description/input record metadata,
+rejects duplicates, initializes accepted tools, and disposes rejected instances.
+A failed source keeps its claimed tool name; later duplicates cannot replace it.
 
-Keep creation, metadata access, and `initialise()` quick: tools load synchronously
-on the UI thread while each ontology window starts. An ontology may not be loaded
-yet. Supply a live ontology lookup rather than capturing the current ontology in
-the factory. Defer network calls, large indexes, and model loading until execution
-on a worker thread. See [Writing an ontology tool](docs/ontology-tools.md).
+Factories clean resources acquired before a creation failure, because the host
+cannot dispose a tool it never received. Shared services are borrowed, not owned
+by tools. Keep creation/initialization quick; defer network, index, and model work
+until execution off the UI thread. An ontology may not yet be loaded at startup:
+retain a live lookup rather than capturing the current ontology in the factory.
 
-## Discover tools
+See the [example plugin](../protege-ai-example/README.md) and
+[ontology-tool guidance](docs/ontology-tools.md).
 
-`AgentToolPlugin` is the concrete descriptor for one `plugin.xml` contribution.
-The loader creates it with the owning editor kit; it loads the contributed factory
-and creates configured tool instances. The registry accepts these descriptors
-directly. There is no separate source interface or descriptor implementation class.
+## Get the registry
 
-Obtain the existing registry on the Swing thread after its hook has started, and
-keep the reference. The getter never creates a registry; access before
-startup or after disposal throws an exception. Hook ordering is unspecified, so
-another hook must not assume this one has already run. Agent/UI interaction after
-window startup can use the populated registry. Tool startup callbacks may retrieve
-the same registry while its catalog is still being populated.
-
-The editor kit stores the registry in the model manager's unsynchronized map,
-which Protégé writes on the Swing thread.
+On Swing's thread, after the registry hook has started:
 
 ```java
 ToolRegistry registry = AgentToolServices.getRegistry(editorKit);
 var tools = registry.listTools();
-var tool = registry.findTool("example_ontology_counts");
+var selected = registry.findTool("example_class_reference");
 ```
 
-The registry returns tool instances, not separate definition objects. Its list is
-an unmodifiable snapshot; the registry still owns tool initialization and disposal. Metadata
-accessors must remain stable and usable without an ontology, even after disposal.
+The getter only retrieves the existing window registry. It never constructs one,
+and reports access before initialization or after disposal. Hook order is
+unspecified. Tool startup callbacks can see the same partially populated registry.
+The list is an unmodifiable snapshot; the registry owns the returned tools' lifecycle.
 
-`ToolRegistry` does not expose `execute`. Tool implementations retain their own
-Java `execute` method; callers are responsible for execution, argument handling,
-errors, threading, and lifecycle coordination.
-
-## Generate schemas and convert JSON
-
-Create a standalone codec from input and output class tokens. No tool instance,
-registry, plugin runtime, or editor kit is required:
+## Describe and read arguments
 
 ```java
-var codec = new ToolJsonCodec<>(OntologyCountsArguments.class, OntologyCountsResult.class);
-String inputSchema = codec.schemas().inputSchema();
-String outputSchema = codec.schemas().outputSchema();
-var arguments = codec.readArguments("{}");
-String resultJson = codec.writeResult(new OntologyCountsResult(98, 930));
+var contract = AgentToolInputContract.forType(ClassReferenceArguments.class);
+String schema = contract.schemaJson();
+var processor = new AgentToolInputProcessor(new ToolJsonCodec());
+var arguments = processor.process("{\"classIri\":\"https://example.org/Pizza\"}", contract);
 ```
 
-The constructor generates and validates the schema/default declarations. The codec
-then applies input defaults, validates input JSON, binds Java arguments, and
-serializes/validates output values. `InvalidToolArgumentsException` exposes input
-validation details; invalid output raises an exception rather than producing success.
+`AgentToolInputSchemaGenerator.generateInputSchema` accepts only concrete, non-generic
+record root classes. Components may use supported scalars, lists, arrays, nested
+records and beans; OWL input types are rejected. It has no output-schema API or OWL
+envelope generator. DTO serialization/binding is independent.
 
-For OWL class references, an optional third constructor argument supplies an
-`OWLDataFactory`; otherwise the codec uses OWL API's default factory. Callers own
-codec creation/caching and framework-specific catalog assembly. There is no
-registry-based JSON lookup or catalog export, and no new Maven module.
+The generic bound rules out non-record tool inputs. Registry checks also reject
+abstract `Record.class` and generic record classes. Schema generation/input reading
+check nested JSON compatibility separately: records can still contain unsupported
+fields such as `Object` or OWL objects. Those errors must be reported before exposing
+the tool to the model; schema checks are not part of registry startup.
 
-Registry registration checks basic metadata and non-generic root type declarations,
-not JSON compatibility. Unsupported JSON types or annotations fail when a caller
-creates the codec; they do not prevent an otherwise valid Java tool from loading.
-Schema generation therefore no longer adds work to registry startup.
+`AgentToolInputContract.forType` is the assembly boundary: it generates and compiles the
+schema for that exact record type, rejecting invalid defaults before publication.
+It keeps its schema tree private; `inputType()` and `schemaJson()` expose metadata.
+The public `applyDefaultsAndValidate(JsonNode)` operation mutates a supplied input
+tree with defaults, then returns up to three sorted validation errors (empty when
+valid). Default changes remain even when validation fails. The processor uses that
+same operation and obtains the binding type only from the supplied contract.
 
-## Lifetime
+`AgentToolInputProcessor` is non-generic and stores only its injected codec. Its generic
+`process(String, AgentToolInputContract<I>)` method runs parse → apply defaults/validate →
+bind, without retaining the contract, input type or per-call data. Reuse one processor
+across different contracts; each call gets fresh default copies. The old typed reader
+and its convenience constructors are removed. `InvalidToolArgumentsException` carries
+safe messages, not structured failure details. `AgentToolInputAnnotationPolicy` remains a private
+generator helper; result serialization has no contract dependency.
 
-- `AgentToolRegistry` is itself an `OWLEditorKitHook`. Protégé constructs it,
-  injects the editor kit, and calls `initialise()` during window startup. There is
-  no separate initializer or lazy-creation path.
-- The registry publishes itself under its hook extension ID before tool callbacks;
-  framework storage later uses that same key and instance. There is no JSON
-  companion or schema-validation callback.
-- The host loads each factory through its contributing bundle and passes the
-  owning editor kit to `createTool`. It validates the returned tool's metadata,
-  then calls `initialise()`. The factory is cached per descriptor/window; every
-  creation must return a fresh tool.
-- Changing the active ontology does not recreate the registry or tools.
-- Closing the window disposes the registry hook and its tools once, in reverse
-  registration order, and clears discovery results. Registration after disposal
-  is rejected. Getters do not recreate a closed registry.
-- There is no in-flight-call tracking or deferred disposal. Do not assume window
-  closure waits for externally invoked tools.
-- Each window has its own tool instances. Keep window-specific state
-  in instance fields rather than static fields.
+## Convert DTOs and JSON
 
-The iterable registry constructor remains available for standalone use and tests.
-A no-argument registry requires hook setup and initialization before accepting
-registration. A codec has no registry or tool lifecycle to initialize/dispose.
+```java
+var codec = new ToolJsonCodec();
+AgentToolResult<?> result = classTool.execute(arguments);
+String forModel = codec.serialize(result);
+ClassReferenceArguments dto = codec.deserialize("{\"classIri\":\"https://example.org/Pizza\"}",
+        ClassReferenceArguments.class);
+```
 
-Plugin changes take effect in new windows. There is no live registry refresh.
-Scheduling, timeouts, cancellation, rollback, and ontology editing are outside this registry.
+Both result variants serialize as ordinary records containing `payload`, including
+null. No status/message envelope or outcome discriminator is synthesized; inspect
+the Java variant before serialization if the adapter needs that distinction.
+Jackson DTO annotations and null values are honored.
 
-## Input and result rules
+`deserialize(String, Class<T>)` uses the existing strict Jackson input-binding
+configuration, rejecting malformed/trailing/duplicate JSON and incompatible types.
+It does not apply tool defaults or validate schemas: use `AgentToolInputProcessor` with a
+prepared contract for model arguments. Integral-looking floating numbers retain
+Jackson's binding behavior; the input contract rejects fractional/out-of-range
+integers before binding.
 
-See the [tool contract reference](docs/tool-contract.md) for supported schema types,
-optional fields, defaults, nulls, and OWL class references.
+`ToolJsonCodec` replaces the redundant DTO serializer. It has no OWL-specific handling
+or dependency on `OwlJsonSerializer`. Call `OwlJsonSerializer` explicitly for structural
+OWL JSON; convert OWL-valued fields to ordinary DTO data before using `ToolJsonCodec`.
+The standalone OWL serializer covers all 84 standard OWL API 5.5.1 object
+dispatches, seven changes and seven change-data dispatches, plus IDs/import
+declarations/change records. It never applies changes. Unknown visitor dispatch
+and exceeded size/depth limits fail explicitly.
+See [the version-1 format](docs/owl-json.md).
+
+## Lifecycle and compatibility
+
+`AgentToolRegistry` is the editor-kit hook. It publishes itself under its hook ID
+before loading tools; framework storage later uses the same key and object.
+Each window has its own tools. Closing the window disposes them exactly once in
+reverse registration order. There is no lazy creation, live refresh, cancellation,
+in-flight tracking, or waiting for execution during disposal.
+
+This is a source/binary API change: recompile tool implementations, factories and
+callers for the record bound, one type parameter and structured return type.
+The deprecated compatibility exception remains for legacy clients; new tools
+should return `Failed` for expected problems.
 
 ## Build and test
 
-Use JDK 25. From the repository root, install dependencies once, then run the tests:
+Use JDK 25, from the repository root:
 
 ```sh
 mvn -pl protege-ai-core,protege-ai-example -am -Dmaven.test.skip=true clean install
 mvn -pl protege-ai-core,protege-ai-example test
 ```
 
-The tests need no desktop window, model, or credentials. They make no network calls.
+Tests need no desktop window, model credentials, or network calls.

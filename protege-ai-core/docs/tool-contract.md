@@ -2,150 +2,170 @@
 
 [Back to the registry guide](../README.md)
 
-`ToolJsonCodec<I, O>` generates JSON schemas and converts values from explicit
-Java input/output classes. It is a standalone core class with no tool, registry,
-plugin, editor-kit, or agent-framework dependency. Callers construct it when JSON
-is needed; the registry does not generate schemas or export a JSON catalog.
-Neither the codec nor `ToolRegistry` executes tools.
+`AgentTool<I extends Record>` receives a concrete input record and returns
+`AgentToolResult`. Input description/validation and output serialization are
+separate. There is no output type parameter, `getOutputType()`, or stored JSON
+representation in the result contract.
 
-## Supported types
+## Input records
 
-| Java type | JSON form |
+`getInputType()` must return an actual, non-generic record class. The Java bound
+excludes strings, beans, interfaces and OWL objects as direct tool input types;
+registry checks also exclude the abstract `Record.class` and generic records.
+
+Fields may use these supported plain Java types:
+
+| Java field type | JSON form |
 | --- | --- |
-| Records and Java beans | Objects with named fields |
-| `String`, booleans, numbers | Strings, booleans, numbers |
-| Enums | Strings containing the enum names, or names supplied by `@JsonProperty` |
-| Typed `List` values and arrays | Arrays |
-| `OWLClass` | An absolute IRI string |
+| Nested records and beans | Objects with named fields |
+| Strings, booleans, numbers | Strings, booleans, numbers |
+| Enums | Names, or names declared with `@JsonProperty` |
+| Typed lists and arrays | Arrays |
 
-Records and beans can contain other supported types, including nested and
-recursive records. Numeric support includes primitives, wrappers, `BigInteger`,
-and `BigDecimal`. Use wrapper classes for a whole input or result; primitives
-are supported within records, beans, and arrays. Root types must have no type
-parameters: use a concrete wrapper such as `record SearchOutput(List<Result> results)`
-instead of returning a root `List<Result>`. Explicit `Class<I>`/`Class<O>` accessors
-identify the root types; nested fields are inspected for schema generation.
+Recursive records are supported. Numeric fields include primitives, wrappers,
+`BigInteger` and `BigDecimal`. Inputs cannot contain OWL objects, including nested
+lists, arrays or nullable fields. Use plain IRI/reference strings and interpret
+those inside `execute()`. Maps, untyped `Object`, raw lists, byte/char arrays and
+unsupported annotation-based conversions are rejected during schema preparation.
 
-Maps, untyped `Object` values, raw lists, `byte[]`, `char[]`, other OWL types, and
-custom Jackson conversions are not supported by the codec. Codec construction
-rejects unsupported types; the caller/agent adapter must report that incompatibility.
-An otherwise valid Java tool can still register and initialize without JSON support.
+The registry checks basic input-record metadata only. The agent adapter must
+prepare input contracts before exposing tools to a model; a valid Java record can
+still have fields that cannot be represented by this input JSON contract.
 
-## Required fields, defaults, and nulls
+## Annotations, required fields and defaults
 
-**Fields are required and non-null unless declared otherwise.** The same schema
-rule applies to result fields and collection elements. Empty lists are allowed.
+Fields and collection elements are required/non-null unless declared otherwise.
+Empty lists are allowed.
 
 ```java
 public enum Scope { DIRECT, ALL }
 
 public record SearchArguments(
-        String label,
+        @JsonPropertyDescription("Label to find") String label,
         @JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "\"ALL\"") Scope scope,
         @JsonProperty(isRequired = OptBoolean.FALSE) @ToolNullable String note) {}
 ```
 
-- Use `isRequired = OptBoolean.FALSE` to make a field optional. Jackson's older
-  `required = false` does not express an explicit choice, so core ignores it.
-- Optional fields need either a default or `@ToolNullable`. Required fields
-  cannot have defaults.
-- Defaults are JSON values. In Java, `defaultValue = "42"` declares a number;
-  `defaultValue = "\"ALL\""` declares a string.
-- The codec checks default declarations during construction. `readArguments()`
-  applies fresh input defaults before validation and binding; explicit null does
-  not select a default. `writeResult()` validates output and never repairs it with
-  defaults. The registry neither checks these rules nor converts arguments.
+- `@JsonProperty` names fields or enum constants. `@JsonPropertyDescription` and
+  `@JsonClassDescription` describe them to the model.
+- Use `isRequired = OptBoolean.FALSE` for optional fields. The older
+  `required = false` does not express an explicit choice in this contract.
+- Optional fields need a default or `@ToolNullable`; required fields cannot have defaults.
+- Defaults are JSON values: `"42"` declares a number; `"\"ALL\""` declares a string.
+- `@ToolNullable` allows null without making the field optional. Type-use location
+  distinguishes `@ToolNullable List<String>` from `List<@ToolNullable String>`.
+- Use a wrapper such as `Integer` for nullable numbers; primitives cannot be nullable.
+- Other Jackson annotations/read-write access overrides are rejected for input
+  schemas where their behavior is not part of the supported contract. This does
+  not restrict ordinary DTO output serialization.
 
-`@ToolNullable` allows null without making a field optional. Its position matters:
+`AgentToolInputContract.forType` checks default declarations during preparation.
+`AgentToolInputProcessor.process` applies fresh default copies for each call, validates
+JSON against that call's contract, and constructs its record. Explicit null never
+selects a default. Malformed/trailing/duplicate JSON, missing fields, wrong types,
+unknown fields and invalid numeric ranges are rejected before execution.
+`InvalidToolArgumentsException` carries a safe message with field locations where
+available; it has no structured details API.
 
-| Declaration | What may be null |
-| --- | --- |
-| `@ToolNullable List<String>` | The list |
-| `List<@ToolNullable String>` | Elements in the list |
+`AgentToolInputContract<I>` is a prepared record type and its matching compiled schema.
+`forType(Input.class)` generates the schema from that same class, compiles it and
+checks defaults once; private construction prevents unrelated type/schema pairings.
+The contract retains default expansion and validation together because they use the
+same owned schema and reference graph. `inputType()` and immutable `schemaJson()`
+text expose metadata, not the owned mutable schema tree.
 
-Use a wrapper such as `Integer` when a number may be null; primitives cannot be nullable.
+Public `applyDefaultsAndValidate(JsonNode value)` applies defaults to the supplied
+input tree in place, then returns up to three sorted validation error messages; an
+empty list means valid input. The tree remains default-expanded even if errors are
+returned. Explicit JSON nulls are not replaced by defaults. This method neither binds
+a DTO nor invokes a tool; the processor calls it before binding.
 
-## Names and descriptions
+`AgentToolInputProcessor(codec)` has no class-level type parameter and retains only the
+injected codec. Its `<I extends Record> I process(String, AgentToolInputContract<I>)` method
+always parses, prepares/defaults/validates, then binds to `contract.inputType()`.
+The contract is a per-call argument, not processor state. One processor handles
+multiple contracts without sharing argument data or mutable defaults. The old reader
+abstraction is removed. `AgentToolInputAnnotationPolicy` remains a private annotation/nullability
+helper, not an output serializer policy.
 
-Use `@JsonProperty` to name fields or enum values. Use `@JsonPropertyDescription`
-for field descriptions and `@JsonClassDescription` for a class description.
-Other Jackson annotations and read/write access overrides are rejected.
+## Tool results
 
-Jackson's mapper and JSON tree classes stay inside core. Plugins can import
-Jackson annotations exported by core; they do not supply their own mapper.
+`AgentToolResult<T>` has `Success<T>` and `Failed<T>` variants exposing `T payload()`.
+There are no shared status/message fields or `isSuccess()` method.
 
-## OWL class references
+```java
+AgentToolResults.success("Saved successfully.");
+AgentToolResult.success(new SearchResults(matches));
+AgentToolResult.failed(new ApplicationError("READ_ONLY", "The file is read-only."));
+AgentToolResults.invalidInput("Provide an absolute IRI.");
+```
 
-An `OWLClass` is represented in schemas as an absolute IRI string, including when
-nested in records, beans, lists, and arrays. The schema uses `type: string`,
-`format: iri`, and a valid-scheme pattern. Class defaults are checked during codec construction.
-Schema discovery does not resolve classes, check ontology membership, or add axioms.
+Payloads may be records, scalars, collections or null. The core helpers provide
+`SuccessPayload(message)` and `ErrorPayload(errorCode, errorMessage)` conventions
+without imposing them on the API. Keep values safe and truthful; do not mutate
+returned contents. Records do not guarantee deep immutability or JSON support.
+Expected problems return `Failed`; unexpected exceptions may propagate for the
+agent boundary to log and translate safely. No agent loop or exception-translation
+workflow is implemented by these classes.
 
-Callers can supply a plain OWL API factory through
-`new ToolJsonCodec<>(Input.class, Output.class, dataFactory)`, without an editor kit.
-The two-argument constructor uses OWL API's default factory. `readArguments()` uses
-that factory to create class references; `writeResult()` writes their IRIs.
+## DTO JSON codec
 
-## Validation and failures
+`ToolJsonCodec` exposes `String serialize(Object)` and `<T> T deserialize(String, Class<T>)`.
+It uses Jackson for ordinary DTOs, honoring annotations and nulls, without schema
+validation, tool-default application, result construction or execution. JSON null
+binds to null for reference types; malformed/trailing/duplicate JSON and incompatible
+binding types are rejected. The existing Jackson numeric-binding configuration is
+preserved; strict tool numeric bounds are enforced by the input contract before binding.
+The processor delegates JSON parsing/binding to the codec and default/validation
+policy to each supplied contract, retaining only orchestration and safe argument-error
+translation.
 
-Registration validates basic metadata and root type declarations only.
-`ToolJsonCodec.schemas()` returns cached draft-2020-12 input/output schema strings.
-`readArguments()` throws public `InvalidToolArgumentsException` for invalid JSON
-input, with immutable field details when available. `writeResult()` serializes
-and validates the declared output; invalid output raises an exception. Binding
-errors do not expose arbitrary constructor/serializer messages in their top-level
-messages. No codec method invokes a tool or converts failures into execution results.
+Both result variants serialize as ordinary records containing `payload`, including
+null. No status/message envelope or outcome discriminator is added. Inspect the Java
+variant before serialization when the adapter needs the outcome distinction.
 
-Tools may still throw `AgentToolException` for expected execution failures; callers
-handle those themselves. The registry does not track running calls.
+`ToolJsonCodec` contains no OWL-specific handling and does not depend on
+`OwlJsonSerializer`. Structural OWL JSON requires an explicit call to the separate,
+visitor-based, Jackson-independent `OwlJsonSerializer`. Convert OWL-valued DTO fields
+to ordinary data explicitly; they are not automatically given the versioned OWL
+format by the DTO serializer. The OWL serializer supports all standard OWL API
+5.5.1 object/change/change-data visitor families and ancillary IDs/import
+declarations/change records. See [the structural format](owl-json.md).
+It never applies changes, follows imported ontology graphs, or infers application
+status. A tool's payload must distinguish proposed from applied operations.
 
-The existing `ToolExecutionResult`, `AgentToolResult`, `ToolFailure`, and
-`ToolStatus` value types remain available, but the discovery services do not
-produce execution results.
+`AgentToolInputSchemaGenerator` accepts only concrete, non-generic input record roots.
+Supported plain-Java component types retain their existing rules. Output-schema and
+OWL-envelope generation are not responsibilities of this input-only generator.
+Serializing a result never asks for or checks an output schema. Genuine DTO conversion
+failures raise exceptions; unknown OWL dispatch and resource/depth limits are handled
+by the standalone OWL serializer.
 
-## Registration checks
+## Registry and lifecycle
 
-- Extensions load in extension-ID order. A duplicate name is rejected after
-  construction but before initialization. The rejected tool is disposed and the log names both sources.
-- A failed source keeps its claimed name. A later duplicate cannot replace it;
-  tools with other names can still load.
-- Each tool supplies stable `getName()`, `getDescription()`, `getInputType()`, and
-  `getOutputType()` accessors. Blank names/descriptions, null types, primitive roots,
-  and generic root classes are rejected. No separate definition object is required.
-- JSON schemas, defaults, annotations, and value conversion are not registration
-  concerns. A codec incompatibility does not remove or dispose a registered tool.
-- Schema generation and caching belong to caller-created codec instances.
+Concrete `AgentToolPlugin` descriptors load contributed factories through their
+bundles. `AgentToolRegistry` is the per-window hook; it publishes itself before
+callbacks and loads descriptors in extension-ID order. Getters never lazily create it.
+Hook order is unspecified, so consumers must defer lookup until startup has installed it.
 
-Core uses VicTools to generate schemas and NetworkNT to validate them. Those
-libraries are embedded in core, not exported to plugins.
+Duplicates and invalid metadata are rejected before initialization; returned
+rejected tools are disposed. A failed source retains its claimed name. Accepted
+tools are disposed once in reverse order at window closure. The registry does not
+serialize values, create schemas, execute tools, track calls or wait for running work.
 
-## Supporting additional types
+## Migration
 
-Plugins cannot register their own converters. For a type such as
-`OWLObjectProperty`, a tool can declare an IRI string and handle validation and
-conversion inside its implementation.
+Recompile tool implementations, factories and callers for `AgentTool<I extends Record>`,
+`AgentToolFactory<I extends Record>`, `AgentToolPlugin<I extends Record>`, and
+`AgentToolResult<?> execute(I)`. Replace output metadata with per-call `Success<T>`
+payloads or the core message-only success helper. Replace expected exception/detail-based
+failures with `Failed<T>` payloads and use `payload()` rather than status/message/data access.
 
-## Updating older plugins
-
-Use `AgentToolServices.getRegistry(editorKit)` after the registry hook has started,
-then `listTools()` or `findTool()`. The getter never constructs a registry. The
-registry itself is the hook at `org.protege.ai.core.AgentToolRegistry`; the separate
-initializer and lazy creation are removed. Tool callbacks can retrieve the same
-in-progress registry, but other hooks cannot assume startup order.
-
-`AgentToolJsonService`, `JsonToolService`, and `getJsonTools()` are removed.
-Create a standalone `ToolJsonCodec` from declared classes and use `schemas()` for
-schema strings. Framework-specific tool catalog assembly is now the adapter's
-responsibility, not a codec or registry operation. There is no replacement
-registry-based `findSchemas()` or `exportDefinitions()` API.
-
-Registry construction/registration accepts concrete `AgentToolPlugin` descriptors.
-`AgentToolSource` and `AgentToolPluginImpl` are removed; `AgentToolPlugin` is a class.
-Recompile affected callers. Registry execution methods remain removed.
-Replace the removed `AgentToolDefinition`/`getDefinition()` API with explicit
-metadata and root-type accessors on `AgentTool`. The standard `<class>` entry in
-`plugin.xml` names an `AgentToolFactory`, with a public, cheap, no-argument constructor.
-Its `createTool(editorKit)` method constructs and configures a fresh tool using
-constructor injection. The host validates and initializes that tool; it does not
-call `setup`. Tools retain their own Java `execute` method. A factory that throws
-before returning its tool owns cleanup of partially acquired resources.
+`ToolFailure`, `ToolExecutionResult`, `AgentToolSchemas`, the old registry JSON
+services and the former schema-coupled codec APIs are removed. A deprecated message/code
+`AgentToolException` remains for legacy clients, not as the new failure convention.
+Use `AgentToolInputProcessor.process(inputJson, contract)` for validated model arguments and `ToolJsonCodec`
+for ordinary DTO serialization/binding. `AgentToolInputSchemaGenerator` replaces the mixed
+schema generator; there is no output-schema API. The OWL serializer and input schema
+generator do not require a data factory;
+OWLObject construction belongs inside tool execution.

@@ -6,7 +6,7 @@ execution menu of its own. The plugin is not bundled with the desktop applicatio
 | Tool | What it does |
 | --- | --- |
 | `example_ontology_counts` | Counts asserted classes and axioms in the active ontology, excluding imports. |
-| `example_class_reference` | Returns an `OWLClass` unchanged to demonstrate conversion between Java and JSON. |
+| `example_class_reference` | Accepts a plain class-IRI DTO and returns a result containing a typed `OWLClass`, without changing the ontology. |
 
 ## Build and install
 
@@ -93,13 +93,27 @@ ToolRegistry registry = AgentToolServices.getRegistry(editorKit);
 var tools = registry.listTools();
 
 // Separately, when an agent adapter needs JSON schemas:
-var codec = new ToolJsonCodec<>(OntologyCountsArguments.class, OntologyCountsResult.class);
-String inputSchema = codec.schemas().inputSchema();
-String outputSchema = codec.schemas().outputSchema();
+var schemas = new AgentToolInputSchemaGenerator();
+String inputSchema = schemas.generateInputSchema(ClassReferenceArguments.class);
+
+// A single call, outside any agent loop:
+var contract = AgentToolInputContract.forType(ClassReferenceArguments.class);
+var processor = new AgentToolInputProcessor(new ToolJsonCodec());
+var classTool = new ClassReferenceTool(editorKit.getOWLModelManager().getOWLDataFactory());
+AgentToolResult<?> result = classTool.execute(processor.process("{\"classIri\":\"https://example.org/Pizza\"}", contract));
+if (result instanceof AgentToolResult.Success<?> success
+        && success.payload() instanceof ClassReferenceResult data) {
+    String owlJson = new OwlJsonSerializer().serialize(data.owlClass());
+}
 ```
 
-The registry has no JSON-service dependency or execution method. The codec needs
-only Java classes, not loaded tools; catalog assembly belongs to the agent adapter.
+The registry has no JSON-service dependency or execution method. Schema generation
+needs only the concrete input record class, not loaded tools. `AgentToolInputProcessor`
+validates/converts model arguments using a contract supplied per call; `ToolJsonCodec`
+serializes DTOs and binds JSON
+to a requested Java type without schema/default policy. Tools return `Success<T>`
+or `Failed<T>` with application-defined payloads. Catalog assembly and the agent
+loop belong to the adapter.
 The example execution menu has been removed. Tool implementations retain their Java `execute`
 methods; the automated tests call owned tool instances directly. Neither tool
 changes the ontology. See the [registry guide](../protege-ai-core/README.md) for
@@ -111,16 +125,25 @@ current discovery and lifecycle behavior.
 | --- | --- |
 | [ClassReferenceTool](src/main/java/org/protege/ai/example/ClassReferenceTool.java) | A minimal tool with explicit metadata/type accessors and an `execute` method. |
 | [OntologyCountsTool](src/main/java/org/protege/ai/example/OntologyCountsTool.java) | A tool that looks up the active ontology once per call. |
-| [ClassReferenceToolFactory](src/main/java/org/protege/ai/example/ClassReferenceToolFactory.java) | A context-free factory returning a fresh tool. |
+| [ClassReferenceArguments](src/main/java/org/protege/ai/example/ClassReferenceArguments.java) | Input record with a plain IRI string; the tool validates and interprets it inside `execute()`. |
+| [ClassReferenceResult](src/main/java/org/protege/ai/example/ClassReferenceResult.java) | A concrete result wrapper retaining the typed OWL class for Protégé. |
+| [ClassReferenceToolFactory](src/main/java/org/protege/ai/example/ClassReferenceToolFactory.java) | Constructor injection of the window's data factory into the tool, not into JSON support. |
 | [OntologyCountsToolFactory](src/main/java/org/protege/ai/example/OntologyCountsToolFactory.java) | Constructor injection of a live ontology supplier from the editor kit. |
 | [plugin.xml](src/main/resources/plugin.xml) | One extension entry per tool, pointing to its factory class. |
 
-Each tool supplies its own name, description, input class, and output class through
-explicit accessors. The factory has a public no-argument constructor; the tool may
+Each tool supplies its name, description, and concrete input record class. There is
+no output type parameter or output-class accessor. The factory has a public no-argument constructor; the tool may
 require dependencies in its constructor. `OntologyCountsToolFactory` supplies a live
 active-ontology lookup, stored in a final field. Neither tool needs a setup method.
-Callers can create core's standalone `ToolJsonCodec` from ordinary Java input/output
-classes. JSON support is checked when creating the codec, not during registration.
+A success data record may hold OWL values, such as `ClassReferenceResult.owlClass()`.
+`ToolJsonCodec` writes the result's `payload` field using ordinary Jackson DTO
+serialization, without adding status/message fields. It has no OWL-specific
+handling or dependency on `OwlJsonSerializer`. Serialize OWL values explicitly with
+`OwlJsonSerializer`, as above, or convert them to ordinary DTO data before using the
+DTO serializer. Neither serializer wraps results or validates output schemas, and
+neither needs a data factory. Input schema checks/defaults remain in `AgentToolInputContract`
+and are applied by the stateless `AgentToolInputProcessor`, separate
+from both output serialization and registry registration.
 See [input and result rules](../protege-ai-core/docs/tool-contract.md) for supported
 types, defaults, and nulls.
 
