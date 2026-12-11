@@ -24,7 +24,7 @@ Fields may use these supported plain Java types:
 
 Recursive records are supported. Numeric fields include primitives, wrappers,
 `BigInteger` and `BigDecimal`. Inputs cannot contain OWL objects, including nested
-lists, arrays or nullable fields. Use plain IRI/reference strings and interpret
+lists, arrays or optional fields. Use plain IRI/reference strings and interpret
 those inside `execute()`. Maps, untyped `Object`, raw lists, byte/char arrays and
 unsupported annotation-based conversions are rejected during schema preparation.
 
@@ -34,42 +34,48 @@ still have fields that cannot be represented by this input JSON contract.
 
 ## Annotations, required fields and defaults
 
-Fields and collection elements are required/non-null unless declared otherwise.
-Empty lists are allowed.
+Properties are required unless explicitly declared optional. Supplied property values
+and collection/array items must be non-null at every depth. Empty lists are allowed.
 
 ```java
 public enum Scope { DIRECT, ALL }
 
 public record SearchArguments(
         @JsonPropertyDescription("Label to find") String label,
-        @JsonProperty(isRequired = OptBoolean.FALSE, defaultValue = "\"ALL\"") Scope scope,
-        @JsonProperty(isRequired = OptBoolean.FALSE) @ToolNullable String note) {}
+        @JsonProperty(isRequired = OptBoolean.FALSE) Scope scope,
+        @JsonProperty(isRequired = OptBoolean.FALSE) String note) {}
 ```
 
 - `@JsonProperty` names fields or enum constants. `@JsonPropertyDescription` and
   `@JsonClassDescription` describe them to the model.
 - Use `isRequired = OptBoolean.FALSE` for optional fields. The older
   `required = false` does not express an explicit choice in this contract.
-- Optional fields need a default or `@ToolNullable`; required fields cannot have defaults.
-- Defaults are JSON values: `"42"` declares a number; `"\"ALL\""` declares a string.
-- `@ToolNullable` allows null without making the field optional. Type-use location
-  distinguishes `@ToolNullable List<String>` from `List<@ToolNullable String>`.
-- Use a wrapper such as `Integer` for nullable numbers; primitives cannot be nullable.
+- Optional fields need no default. Omit an optional property when there is no value;
+  explicit JSON null is rejected for both required and optional properties.
+- `@JsonProperty.defaultValue` is ignored by the configured schema library. It is not
+  parsed, validated, emitted as schema default metadata or applied to input. A required
+  property with that annotation still must be supplied; malformed or type-incompatible
+  default text does not prevent preparation.
+- Nested properties and collection/array items also reject null. There is no custom
+  annotation to opt into nullable tool inputs.
 - Other Jackson annotations/read-write access overrides are rejected for input
   schemas where their behavior is not part of the supported contract. This does
   not restrict ordinary DTO output serialization.
 
-A retained `AgentToolInputContract.Factory` checks default declarations in `forType` during preparation.
-`AgentToolInputProcessor.process` applies fresh default copies for each call, validates
-JSON against that call's contract, and constructs its record. Explicit null never
-selects a default. Malformed/trailing/duplicate JSON, missing fields, wrong types,
-unknown fields and invalid numeric ranges are rejected before execution.
+A retained `AgentToolInputContract.Factory` generates and compiles the matching schema
+without separate default checks. `AgentToolInputProcessor.process` validates the supplied JSON
+against that call's contract, then binds its record without inserting properties.
+Required controls presence; explicit JSON nulls are always invalid tool input. Missing
+optional references can bind to Java null, while omitted primitives still fail the
+codec's existing strict binding policy. Annotation defaults do not make an omitted
+primitive bindable. Malformed/trailing/duplicate JSON, missing required fields,
+wrong types, unknown fields and invalid numeric ranges are rejected before execution.
 `InvalidToolArgumentsException` carries a safe message with field locations where
 available; it has no structured details API.
 
 `AgentToolInputContract<I>` is a prepared record type and its matching compiled schema.
 `inputs.forType(Input.class)` generates the schema from that same class, compiles it
-and checks defaults before publication; private construction prevents unrelated
+and validates the schema itself before publication; private construction prevents unrelated
 type/schema pairings. At the consuming caller/window boundary, create a mapper with
 public `ToolJsonConfiguration.createJsonMapper()`, then independently construct
 `new ToolJsonCodec(mapper.reader(), mapper.writer())` and
@@ -77,23 +83,23 @@ public `ToolJsonConfiguration.createJsonMapper()`, then independently construct
 the caller scope, not once per request/type. The factory owns only contract/schema
 preparation and never creates, owns or exposes a codec. There is no global mutable
 mapper access or class-keyed cache; the caller keeps mapper configuration fixed.
-The contract retains default expansion and validation together because they use the
-same owned schema and reference graph. `inputType()` and immutable `schemaJson()`
-text expose metadata, not the owned mutable schema tree.
+The contract owns validation against its compiled schema. `inputType()` and immutable
+`schemaJson()` text expose metadata, not the owned mutable schema tree.
 
-Public `applyDefaultsAndValidate(JsonNode value)` applies defaults to the supplied
-input tree in place, then returns up to three sorted validation error messages; an
-empty list means valid input. The tree remains default-expanded even if errors are
-returned. Explicit JSON nulls are not replaced by defaults. This method neither binds
-a DTO nor invokes a tool; the processor calls it before binding.
+Public `validate(JsonNode value)` returns up to three sorted validation error messages;
+an empty list means valid input. It does not modify the supplied tree, even on failure:
+missing properties remain absent, including optional fields, and supplied
+values/explicit nulls stay unchanged. No defaults are applied. This method
+neither binds a DTO nor invokes a tool; the processor calls it before binding.
 
 `AgentToolInputProcessor(codec)` has no class-level type parameter and retains only the
 injected codec. Its `<I extends Record> I process(String, AgentToolInputContract<I>)` method
-always parses, prepares/defaults/validates, then binds to `contract.inputType()`.
+always parses, validates the supplied JSON, then binds to `contract.inputType()`.
 The contract is a per-call argument, not processor state. One processor handles
-multiple contracts without sharing argument data or mutable defaults. The old reader
-abstraction is removed. `AgentToolInputAnnotationPolicy` remains a private annotation/nullability
-helper, not an output serializer policy.
+multiple contracts without sharing argument data or inserting defaults. The old reader
+abstraction is removed. The generator keeps a private requiredness predicate using
+the existing field/getter annotation lookup. Native Victools handles collection item
+schemas; neither policy governs ordinary DTO output serialization.
 
 ## Tool results
 
@@ -124,7 +130,7 @@ sharing that same configured mapper with contract preparation. Its output repres
 was verified against the former output configuration. Keep mapper/factory configuration
 fixed after assembly. The schema generator and its constructor are package-private;
 external clients use `inputs.forType(InputRecord.class).schemaJson()`.
-Factory contract preparation is synchronized; per-call JSON trees/defaults remain
+Factory contract preparation is synchronized; per-call JSON trees remain
 independent, without serializing processing itself. Concurrency checks are bounded,
 not a claim that underlying generators/factories can be prepared concurrently.
 
@@ -133,8 +139,8 @@ validation, tool-default application, result construction or execution. JSON nul
 binds to null for reference types; malformed/trailing/duplicate JSON and incompatible
 binding types are rejected. The existing Jackson numeric-binding configuration is
 preserved; strict tool numeric bounds are enforced by the input contract before binding.
-The processor delegates JSON parsing/binding to the codec and default/validation
-policy to each supplied contract, retaining only orchestration and safe argument-error
+The processor delegates JSON parsing/binding to the codec and nonmutating validation
+to each supplied contract, retaining only orchestration and safe argument-error
 translation.
 
 Both result variants serialize as ordinary records containing `payload`, including

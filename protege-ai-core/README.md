@@ -11,9 +11,9 @@ result serialization, and agent-framework orchestration are separate concerns.
 | `AgentToolResult<T>` | `Success<T>` or `Failed<T>`, each carrying an application-defined payload. |
 | `AgentToolRegistry` | Eager per-window loading, basic metadata checks, lookup, and disposal. |
 | `AgentToolInputSchemaGenerator` (internal) | Generate JSON Schema for concrete, non-generic input records during contract preparation. |
-| `AgentToolInputContract<I extends Record>` | Own one record type and its matching compiled schema, default policy and validation. |
+| `AgentToolInputContract<I extends Record>` | Own one record type and its matching compiled schema and nonmutating validation. |
 | `AgentToolInputContract.Factory` | Prepare matching input contracts using an injected mapper and reusable generator/schema engine; no codec ownership. |
-| `AgentToolInputProcessor` | Stateless parsing, contract preparation and binding; codec injected once, typed contract supplied per call. |
+| `AgentToolInputProcessor` | Stateless parsing, nonmutating validation and binding; codec injected once, typed contract supplied per call. |
 | `ToolJsonCodec` | Serialize DTO instances and deserialize JSON to a requested Java type; no schema/default policy. |
 | `OwlJsonSerializer` | Jackson-independent structural OWL output via OWL API visitors and JSON-P. |
 
@@ -52,7 +52,7 @@ Expected problems return `Failed`. Unexpected exceptions may propagate from
 ## Add a plugin
 
 1. Define a concrete, non-generic input record. Use supported plain Java fields,
-   not OWL input objects. JSON annotations can describe names, defaults and fields.
+   not OWL input objects. JSON annotations can describe names and fields.
 2. Implement `AgentTool<InputRecord>` with `getName()`, `getDescription()`,
    `getInputType()`, and `AgentToolResult execute(InputRecord)`.
    There is no output type parameter or `getOutputType()`.
@@ -128,23 +128,32 @@ the contract factory, then keep configuration fixed. The factory retains only in
 schema preparation collaborators; it neither creates nor exposes a codec. Codec
 construction does not require a contract/factory and processing receives the codec
 directly through constructor injection.
-`inputs.forType(...)` generates and compiles the schema for that exact record type,
-rejecting invalid defaults before publication. Preparation is synchronized because
-concurrent generator/schema-factory preparation is not assumed safe. Contracts are
+`inputs.forType(...)` generates and compiles the schema for that exact record type.
+It does not parse or check annotation defaults. Preparation is synchronized because
+concurrent generator/schema-factory preparation
+is not assumed safe. Contracts are
 not globally cached; retain prepared contracts where the consuming adapter needs them.
 It keeps its schema tree private; `inputType()` and `schemaJson()` expose metadata.
-The public `applyDefaultsAndValidate(JsonNode)` operation mutates a supplied input
-tree with defaults, then returns up to three sorted validation errors (empty when
-valid). Default changes remain even when validation fails. The processor uses that
-same operation and obtains the binding type only from the supplied contract.
+The public `validate(JsonNode)` operation returns up to three sorted validation
+errors (empty when valid) without modifying the supplied tree, including on failure.
+Missing properties remain absent, optional properties are not filled with null, and
+explicit nulls are preserved and validated. The configured schema library ignores
+`@JsonProperty.defaultValue`; no default metadata is generated or applied.
+The processor uses that same operation and obtains the binding type only from the
+supplied contract.
 
 `AgentToolInputProcessor` is non-generic and stores only its injected codec. Its generic
-`process(String, AgentToolInputContract<I>)` method runs parse → apply defaults/validate →
+`process(String, AgentToolInputContract<I>)` method runs parse → validate supplied JSON →
 bind, without retaining the contract, input type or per-call data. Reuse one processor
-across different contracts; each call gets fresh default copies. The old typed reader
+across different contracts; no argument defaults are inserted. Required properties
+must be present; optional properties may be absent. Supplied values and collection
+items must be non-null, including at nested depths. Missing optional reference fields can bind to
+Java null, but omitted primitives still fail the codec's existing strict binding
+policy. An annotation default does not supply a value. The old typed reader
 and its convenience constructors are removed. `InvalidToolArgumentsException` carries
-safe messages, not structured failure details. `AgentToolInputAnnotationPolicy` remains a private
-generator helper; result serialization has no contract dependency.
+safe messages, not structured failure details. A private generator predicate keeps
+properties required unless `isRequired` is explicitly false; native Victools handles
+collection item schemas. Result serialization has no contract dependency.
 
 ## Convert DTOs and JSON
 

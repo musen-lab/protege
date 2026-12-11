@@ -95,8 +95,8 @@ the DTO serializer does not automatically compose the two formats.
 
 The package-private `AgentToolInputSchemaGenerator` generates schemas only for concrete, non-generic record
 tool inputs; it neither generates output schemas nor describes OWL envelopes.
-`AgentToolInputProcessor` validates model arguments and applies defaults through the
-supplied `AgentToolInputContract`, delegating plain JSON parsing/binding to its injected
+`AgentToolInputProcessor` validates supplied model arguments without inserting defaults
+through its `AgentToolInputContract`, delegating plain JSON parsing/binding to its injected
 `ToolJsonCodec`. OWL inputs are rejected at every declared level. The codec's typed `deserialize(String, Class<T>)` operation does not apply
 tool schema/default policy or structural OWL conversion.
 
