@@ -5,7 +5,7 @@ import org.protege.editor.core.log.LogBanner;
 import org.protege.editor.core.ui.util.UIUtil;
 import org.protege.editor.owl.OWLEditorKit;
 import org.protege.editor.owl.model.OntologyManagerFactory;
-import org.protege.editor.owl.model.io.*;
+import org.protege.editor.owl.model.io.ProgressDialogOntologyLoaderListener;
 import org.protege.editor.owl.model.library.OntologyCatalogManager;
 import org.protege.editor.owl.ui.ontology.imports.wizard.ImportInfo;
 import org.protege.editor.owl.ui.util.ProgressDialog;
@@ -25,7 +25,11 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.Executors;
 
 /**
@@ -58,25 +62,32 @@ public class AddImportsStrategy {
     }
 
     private void addImportsInOtherThread() {
-		service.submit(() -> {			
-			try {
-				List<OWLOntologyChange> result = loadImportsInternal();
-				SwingUtilities.invokeLater(() -> {
-					logger.info("Adding imports statements");
-					editorKit.getModelManager().applyChanges(result);
-					logger.info("Finished adding imports");
-				});
-				return result;
-			} finally {
-				dlg.setVisible(false);
-			}
-		});
-		dlg.setVisible(true);
+        service.submit(() -> {
+            try {
+                Optional<XMLCatalog> projectCatalog = readProjectCatalog();
+                Map<IRI, IRI> accepted = loadImportsInternal(projectCatalog);
+                SwingUtilities.invokeLater(() -> applyImports(accepted, projectCatalog));
+            } finally {
+                dlg.setVisible(false);
+            }
+        });
+        dlg.setVisible(true);
     }
 
+    private Optional<XMLCatalog> readProjectCatalog() {
+        OntologyCatalogManager catalogs = editorKit.getOWLModelManager().getOntologyCatalogManager();
+        URI document = toOntology.getOWLOntologyManager().getOntologyDocumentIRI(toOntology).toURI();
+        // A project opened without imports may not have registered its catalog yet.
+        return UIUtil.isLocalFile(document)
+                ? catalogs.readCatalog(new File(document).getParentFile()) : Optional.empty();
+    }
 
-    private List<OWLOntologyChange> loadImportsInternal() {
-        List<OWLOntologyChange> changes = new ArrayList<>();
+    private Map<IRI, IRI> loadImportsInternal(Optional<XMLCatalog> projectCatalog) {
+        OntologyCatalogManager catalogs = editorKit.getOWLModelManager().getOntologyCatalogManager();
+        OWLOntologyIRIMapper catalogMapper = iri -> projectCatalog
+                .map(catalog -> CatalogUtilities.getRedirect(iri.toURI(), catalog))
+                .or(() -> catalogs.getRedirectForUri(iri.toURI())).map(IRI::create).orElse(null);
+        Map<IRI, IRI> accepted = new LinkedHashMap<>();
         for (ImportInfo importParameters : importInfo) {
             logger.info(LogBanner.start("Importing ontology and imports closure"));
             logger.info("Processing {}", importParameters.getImportsDeclarationIRI());
@@ -84,20 +95,16 @@ public class AddImportsStrategy {
             IRI importedOntologyDocumentIRI = importParameters.getImportsDeclarationIRI();
             URI physicalLocation = importParameters.getPhysicalLocation();
 
-            OntologyCatalogManager catalogManager = editorKit.getOWLModelManager().getOntologyCatalogManager();
-            if (willRedirectTotheWrongPlace(catalogManager, importedOntologyDocumentIRI, physicalLocation)) {
-                OWLOntology activeOntology = editorKit.getModelManager().getActiveOntology();
-                addImportMapping(activeOntology, importedOntologyDocumentIRI, IRI.create(physicalLocation));
-            }
-
-            OWLOntologyManager man = editorKit.getOWLModelManager().getOWLOntologyManager();
-            OWLImportsDeclaration decl = man.getOWLDataFactory().getOWLImportsDeclaration(importedOntologyDocumentIRI);
+            OWLOntologyManager man = toOntology.getOWLOntologyManager();
             if (!man.contains(importParameters.getOntologyID())) {
                 try {
                     OWLOntologyManager loadingManager = OntologyManagerFactory.createManager();
-                    loadingManager.getIRIMappers().add(new AutoMappedRepositoryIRIMapper(catalogManager, physicalLocation));
-                    loadingManager.getIRIMappers()
-                            .add(man.getIRIMappers());
+                    loadingManager.getIRIMappers().add(catalogMapper);
+                    loadingManager.getIRIMappers().add(man.getIRIMappers());
+                    // Earlier selections in this batch are still pending in the editor.
+                    loadingManager.getIRIMappers().add(accepted::get);
+                    loadingManager.getIRIMappers().add(
+                            new SimpleIRIMapper(importedOntologyDocumentIRI, IRI.create(physicalLocation)));
                     ProgressDialogOntologyLoaderListener listener = new ProgressDialogOntologyLoaderListener(dlg, logger);
                     loadingManager.addOntologyLoaderListener(listener);
                     loadingManager.loadOntologyFromOntologyDocument(
@@ -132,25 +139,35 @@ public class AddImportsStrategy {
                     continue;
                 }
             }
-            changes.add(new AddImport(toOntology, decl));
+            accepted.put(importedOntologyDocumentIRI, IRI.create(physicalLocation));
             logger.info(LogBanner.end());
         }
-        return changes;
+        return accepted;
+    }
+
+    private void applyImports(Map<IRI, IRI> accepted, Optional<XMLCatalog> projectCatalog) {
+        logger.info("Adding imports statements");
+        OWLDataFactory factory = toOntology.getOWLOntologyManager().getOWLDataFactory();
+        List<OWLOntologyChange> changes = new ArrayList<>();
+        for (IRI iri : accepted.keySet()) {
+            changes.add(new AddImport(toOntology, factory.getOWLImportsDeclaration(iri)));
+        }
+        editorKit.getModelManager().applyChanges(changes);
+        Set<OWLImportsDeclaration> declarations = toOntology.getImportsDeclarations();
+        accepted.forEach((iri, location) -> {
+            URI projectLocation = projectCatalog.map(catalog -> CatalogUtilities.getRedirect(iri.toURI(), catalog))
+                    .orElse(iri.toURI());
+            if (declarations.contains(factory.getOWLImportsDeclaration(iri)) && !location.toURI().equals(projectLocation)) {
+                addImportMapping(toOntology, iri, location);
+            }
+        });
+        logger.info("Finished adding imports");
     }
 
     private void showLoadError(String message, Exception cause) {
         logger.error(message, cause);
         SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(editorKit.getOWLWorkspace(),
                 message, "Error loading ontology", JOptionPane.ERROR_MESSAGE));
-    }
-
-    private static boolean willRedirectTotheWrongPlace(OntologyCatalogManager catalogManager, IRI importLocation, URI physicalLocation) {
-        if (catalogManager.getRedirect(importLocation.toURI()) == null) {
-            return !importLocation.equals(IRI.create(physicalLocation));
-        }
-        else {
-            return !physicalLocation.equals(catalogManager.getRedirect(importLocation.toURI()));
-        }
     }
 
     private void addImportMapping(OWLOntology ontology, IRI importLocation, IRI physicalLocation) {
