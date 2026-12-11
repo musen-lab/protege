@@ -1,5 +1,6 @@
 package org.protege.editor.owl.model.repository;
 
+import com.google.common.base.Optional;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.Rule;
 import org.junit.Test;
@@ -11,6 +12,8 @@ import java.io.File;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.List;
+import java.util.ServiceConfigurationError;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.assertEquals;
@@ -20,6 +23,30 @@ public class MasterOntologyIDExtractorTest {
 
     @Rule
     public TemporaryFolder folder = new TemporaryFolder();
+
+    @Test
+    public void triesNextReaderAfterParserStackOverflow() {
+        OWLOntologyID expected = new OWLOntologyID(IRI.create("urn:test:child"));
+        MasterOntologyIDExtractor extractor = new MasterOntologyIDExtractor(List.of(
+                location -> { throw new StackOverflowError(); },
+                location -> Optional.of(expected)));
+        assertEquals(expected, extractor.getOntologyId(folder.getRoot().toURI()).get());
+    }
+
+    @Test
+    public void returnsAbsentWhenParserModulesCannotLoad() {
+        MasterOntologyIDExtractor extractor = new MasterOntologyIDExtractor(List.of(
+                location -> { throw new NoClassDefFoundError(); },
+                location -> { throw new ServiceConfigurationError("missing parser"); }));
+        assertFalse(extractor.getOntologyId(folder.getRoot().toURI()).isPresent());
+    }
+
+    @Test(expected = OutOfMemoryError.class)
+    public void propagatesFatalVmErrors() {
+        MasterOntologyIDExtractor extractor = new MasterOntologyIDExtractor(List.of(
+                location -> { throw new OutOfMemoryError("simulated"); }));
+        extractor.getOntologyId(folder.getRoot().toURI());
+    }
 
     @Test
     public void readsVersionedTurtleIdWithoutRequestingImports() throws Exception {

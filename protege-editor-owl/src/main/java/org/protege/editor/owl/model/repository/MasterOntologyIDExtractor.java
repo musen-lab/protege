@@ -6,32 +6,39 @@ import org.protege.editor.owl.model.repository.extractors.OboExtractor;
 import org.protege.editor.owl.model.repository.extractors.OntologyIdExtractor;
 import org.protege.editor.owl.model.repository.extractors.RdfXmlExtractor;
 import org.semanticweb.owlapi.model.OWLOntologyID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.net.URI;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.ServiceConfigurationError;
 
 public class MasterOntologyIDExtractor implements OntologyIdExtractor {
-    
-    private List<OntologyIdExtractor> extractors = new ArrayList<>();
-    
-    // TODO - all the callers of this method have problems which need fixing.
-    public MasterOntologyIDExtractor() { 
-        extractors.add(new RdfXmlExtractor());
-        extractors.add(new OboExtractor());
-        extractors.add(new LastResortExtractor());
+
+    private static final Logger logger = LoggerFactory.getLogger(MasterOntologyIDExtractor.class);
+
+    private final List<OntologyIdExtractor> extractors;
+
+    public MasterOntologyIDExtractor() {
+        this(List.of(new RdfXmlExtractor(), new OboExtractor(), new LastResortExtractor()));
     }
 
+    MasterOntologyIDExtractor(List<OntologyIdExtractor> extractors) {
+        this.extractors = List.copyOf(extractors);
+    }
+
+    @Override
     public Optional<OWLOntologyID> getOntologyId(URI location) {
-        Optional<OWLOntologyID> id = Optional.absent();
         for (OntologyIdExtractor extractor : extractors) {
-            id = extractor.getOntologyId(location);
-            if (id.isPresent()) {
-                break;
+            try {
+                Optional<OWLOntologyID> id = extractor.getOntologyId(location);
+                if (id.isPresent()) {
+                    return id;
+                }
+            } catch (RuntimeException | StackOverflowError | LinkageError | ServiceConfigurationError | AssertionError e) {
+                logger.warn("{} could not read the ontology ID from {}", extractor.getClass().getSimpleName(), location, e);
             }
         }
-        return id;
+        return Optional.absent();
     }
-
-
 }

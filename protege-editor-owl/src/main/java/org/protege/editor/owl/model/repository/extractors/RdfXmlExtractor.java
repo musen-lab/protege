@@ -7,7 +7,9 @@ import org.semanticweb.owlapi.rdf.rdfxml.parser.RDFParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.xml.sax.InputSource;
+import org.xml.sax.SAXException;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 
@@ -23,7 +25,7 @@ public class RdfXmlExtractor implements OntologyIdExtractor {
             is.setSystemId(location.toURL().toString());
             parser.parse(is, consumer);
             return consumer.getOntologyID();
-        } catch (Throwable t) {
+        } catch (IOException | SAXException | RuntimeException t) {
             logger.debug("Exception caught trying to extract ontology from rdf file at  " + location, t);
             return Optional.absent();
         }
