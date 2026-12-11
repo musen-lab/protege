@@ -107,20 +107,31 @@ public class AnticipateOntologyIdPage extends AbstractOWLWizardPanel {
             try {
                 MasterOntologyIDExtractor extractor = new MasterOntologyIDExtractor();
                 Optional<OWLOntologyID> id = extractor.getOntologyId(parameters.getPhysicalLocation());
-                if (id.isPresent()) {
-                    parameters.setOntologyID(id.get());
-                }
-                else {
-                    parameters.setOntologyID(null);
-                }
+                parameters.setOntologyID(id.orNull());
             } catch (Throwable t) {
+                // Parser errors must also reach the wizard's verification error page.
                 LoggerFactory.getLogger(AnticipateOntologyIdPage.class)
-                        .error("An error occurred whilst extracting the Ontology Id from the imported ontology: {}", t);
+                        .error("Could not read the imported ontology's ID", t);
+            }
+            if (parameters.getOntologyID() == null) {
+                SwingUtilities.invokeLater(() -> showVerificationError(parameters.getPhysicalLocation()));
+                return;
             }
         }
         SwingUtilities.invokeLater(() -> {
             getWizard().setCurrentPanel(getNextPanelDescriptor());
         });
+    }
+
+    private void showVerificationError(URI location) {
+        if (!isShowing()) {
+            return;
+        }
+        Object sourcePage = getWizardModel().getPanel(SelectImportLocationPage.ID).getBackPanelDescriptor();
+        getWizard().setCurrentPanel(sourcePage);
+        JOptionPane.showMessageDialog(getWizard().getDialog(),
+                "Could not read the ontology at " + location + ".\nCheck the location or choose another ontology.",
+                "Cannot verify import", JOptionPane.ERROR_MESSAGE);
     }
 
 
