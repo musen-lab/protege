@@ -1,31 +1,33 @@
 package org.protege.ai.example;
 
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import org.protege.ai.api.AgentTool;
-import org.protege.ai.api.AgentToolResult;
-import org.protege.ai.api.ToolStatus;
+import org.protege.ai.api.AgentToolException;
+import org.protege.ai.api.ErrorCode;
+import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.OWLOntologyManager;
 import org.semanticweb.owlapi.model.parameters.Imports;
 
-import java.util.Objects;
-import java.util.function.Supplier;
+import static com.google.common.base.Preconditions.checkNotNull;
 
-/** A small read-only example, counting asserted content in the active ontology only. */
+/** Counts asserted content in the requested loaded ontology and its imports without changing them. */
 public final class OntologyCountsTool implements AgentTool<OntologyCountsArguments> {
 
-    private final Supplier<OWLOntology> activeOntology;
+    private final OWLOntologyManager manager;
 
-    public OntologyCountsTool(Supplier<OWLOntology> activeOntology) {
-        this.activeOntology = Objects.requireNonNull(activeOntology);
+    public OntologyCountsTool(OWLOntologyManager manager) {
+        this.manager = checkNotNull(manager);
     }
 
     @Override
     public String getName() {
-        return "example_ontology_counts";
+        return "getOntologyCounts";
     }
 
     @Override
     public String getDescription() {
-        return "Count asserted classes and axioms in the active ontology, excluding imports.";
+        return "Count asserted classes and axioms in the given ontology including imports.";
     }
 
     @Override
@@ -34,17 +36,23 @@ public final class OntologyCountsTool implements AgentTool<OntologyCountsArgumen
     }
 
     @Override
-    public AgentToolResult execute(OntologyCountsArguments arguments) {
+    public String execute(OntologyCountsArguments arguments) throws AgentToolException {
         if (arguments == null) {
-            return new AgentToolResult.Failed(ToolStatus.INVALID_INPUT, "Provide the ontology-count arguments record.");
+            throw new AgentToolException(ErrorCode.INVALID_ARGUMENTS, "Provide the ontology-count arguments.");
         }
-        // Resolve once per call, so changing the active ontology does not leave a stale reference.
-        OWLOntology ontology = activeOntology.get();
+        IRI ontologyIri;
+        try {
+            ontologyIri = IRI.create(arguments.ontologyIri());
+        } catch (Exception e) {
+            throw new AgentToolException(ErrorCode.INVALID_ARGUMENTS, "Invalid ontology IRI: " + arguments.ontologyIri());
+        }
+        OWLOntology ontology = manager.getOntology(ontologyIri);
         if (ontology == null) {
-            return new AgentToolResult.Failed("Open an ontology before requesting counts.");
+            throw new AgentToolException(ErrorCode.NOT_FOUND, "The ontology could not be found.");
         }
-        return new AgentToolResult.Success("Counted classes and axioms in the active ontology, excluding imports.",
-                new OntologyCountsResult(ontology.getClassesInSignature(Imports.EXCLUDED).size(),
-                        ontology.getAxiomCount(Imports.EXCLUDED)));
+        return JsonNodeFactory.instance.objectNode()
+                .put("classCount", ontology.getClassesInSignature(Imports.INCLUDED).size())
+                .put("axiomCount", ontology.getAxiomCount(Imports.INCLUDED))
+                .toString();
     }
 }

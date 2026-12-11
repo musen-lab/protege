@@ -146,9 +146,10 @@ serialization, without adding status/message fields. It has no OWL-specific
 handling or dependency on `OwlJsonSerializer`. Serialize OWL values explicitly with
 `OwlJsonSerializer`, as above, or convert them to ordinary DTO data before using the
 DTO serializer. Neither serializer wraps results or validates output schemas, and
-neither needs a data factory. Input schema checks/defaults remain in `AgentToolInputContract`
-and are applied by the stateless `AgentToolInputProcessor`, separate
-from both output serialization and registry registration.
+neither needs a data factory. `AgentToolInputContract.validate` checks supplied input
+without modifying it; `@JsonProperty.defaultValue` is ignored and no defaults are inserted. The
+stateless `AgentToolInputProcessor` parses, validates, then binds, separate from both
+output serialization and registry registration.
 See [input and result rules](../protege-ai-core/docs/tool-contract.md) for supported
 types, defaults, and nulls.
 
