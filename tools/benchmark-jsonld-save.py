@@ -45,12 +45,13 @@ def main():
     for index in range(1, args.runs + 1):
         run = args.output_dir.resolve() / (args.mode + "-" + str(index))
         temporary = tempfile.TemporaryDirectory(prefix=run.name + "-tmp-", dir=args.output_dir.resolve())
+        output_suffix = ".ttl" if args.mode == "turtle" else ".jsonld"
         command = [str(args.java_home / "bin/java"), "-Xmx" + args.heap, "-XX:ActiveProcessorCount=2",
                    "-Djava.io.tmpdir=" + temporary.name,
                    "-XX:StartFlightRecording=filename=" + str(run.with_suffix(".jfr")) + ",settings=profile,dumponexit=true",
                    "-Xlog:gc:file=" + str(run.with_suffix(".gc.log")), "-cp", cp,
                    "org.protege.editor.owl.model.io.jsonld.JsonLdSaveBenchmark", args.mode,
-                   str(args.input.resolve()), str(run.with_suffix(".jsonld"))]
+                   str(args.input.resolve()), str(run.with_suffix(output_suffix))]
         if args.settings:
             command.append(str(args.settings.resolve()))
         start = time.monotonic()

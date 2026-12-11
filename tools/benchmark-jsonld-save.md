@@ -47,6 +47,9 @@ constant names. Settings belong to an isolated preference instance.
 - `--mode stages-all-entities`: stage profiling with terms for every class/property.
 - `--mode expanded`, `turtle` or `stock`: representation/library controls.
 
+Turtle mode registers standard OWL API writers on the benchmark's loading manager
+before timing begins, and writes `.ttl` files. JSON-LD modes write `.jsonld` files.
+
 Other options: `--runs N`, `--timeout SECONDS`, `--heap SIZE`.
 Do not build or recompile classes while measuring them. `--classes CLASSES_DIR`
 prepends a saved snapshot of the current compiled classes to isolate timing from
@@ -56,3 +59,21 @@ current implementation. No reflection into deleted serializer methods is used.
 
 Record result tables and machine-specific evidence in the issue discussion.
 Keep ontology files, profiles and generated measurements out of the repository.
+
+## JSON-LD loading compatibility
+
+The benchmark uses Protégé's loader. With the bundled OWL API 4.5.29, a plain
+`OWLManager` using format auto-detection can instead try RDF/JSON first and fail
+on a valid JSON-LD `@context`. This parser-selection problem predates this branch;
+Protégé's loader wraps that parser's failure so JSON-LD parsing can proceed.
+
+External OWL API clients can supply the JSON-LD format explicitly:
+
+```java
+OWLManager.createOWLOntologyManager().loadOntologyFromOntologyDocument(
+    new FileDocumentSource(file, new RDFJsonLDDocumentFormat()));
+```
+
+This uses `OWLManager` from `org.semanticweb.owlapi.apibinding`, `FileDocumentSource`
+from `org.semanticweb.owlapi.io`, and `RDFJsonLDDocumentFormat` from
+`org.semanticweb.owlapi.formats`. Tests exercise the explicit hint for every preset.

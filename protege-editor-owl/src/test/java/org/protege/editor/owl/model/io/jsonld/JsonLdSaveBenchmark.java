@@ -3,6 +3,7 @@ package org.protege.editor.owl.model.io.jsonld;
 import org.protege.editor.owl.model.DocumentFormatMapper;
 import org.protege.editor.owl.model.DocumentFormatUpdater;
 import org.protege.editor.owl.model.io.OntologyLoader;
+import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.formats.*;
 import org.semanticweb.owlapi.io.*;
 import org.semanticweb.owlapi.model.*;
@@ -42,7 +43,7 @@ public class JsonLdSaveBenchmark {
         });
         sampler.setDaemon(true);
         sampler.start();
-        OWLOntologyManager manager = OntologyLoader.createInterceptingManager(() -> { });
+        OWLOntologyManager manager = createBenchmarkManager(args[0]);
         OWLOntology ontology = manager.loadOntologyFromOntologyDocument(new File(args[1]));
         new DocumentFormatUpdater(new DocumentFormatMapper()).updateFormat(ontology);
         stage("load");
@@ -95,6 +96,16 @@ public class JsonLdSaveBenchmark {
         System.out.println("SAMPLED_SAVE_PEAK_HEAP " + PEAK.get());
         System.out.println("BYTES " + Files.size(output));
         System.out.println("DONE");
+    }
+
+    static OWLOntologyManager createBenchmarkManager(String mode) {
+        OWLOntologyManager manager = OntologyLoader.createInterceptingManager(() -> { });
+        if (mode.equals("turtle")) {
+            // The intercepting loader copies parsers, not general-purpose storers.
+            // Register the standard writers before timing the Turtle control.
+            manager.getOntologyStorers().add(OWLManager.createOWLOntologyManager().getOntologyStorers());
+        }
+        return manager;
     }
 
     /** Manual benchmark configuration, applied to an isolated preference instance. */
