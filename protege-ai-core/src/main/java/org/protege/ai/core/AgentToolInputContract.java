@@ -4,17 +4,20 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.networknt.schema.JsonSchema;
 
 import java.util.List;
+import java.util.Objects;
 
+/** A record type and validation schema prepared together by {@link AgentToolInputContractFactory}. */
 public final class AgentToolInputContract<I extends Record> {
 
     private final Class<I> inputType;
-    private final String inputSchema;
+    private final JsonNode inputSchema;
     private final JsonSchema validator;
 
-    public AgentToolInputContract(Class<I> inputType, String inputSchema, JsonSchema validator) {
-        this.inputType = inputType;
-        this.inputSchema = inputSchema;
-        this.validator = validator;
+    /** The factory transfers its exclusive schema snapshot and the validator compiled from it. */
+    AgentToolInputContract(Class<I> inputType, JsonNode inputSchema, JsonSchema validator) {
+        this.inputType = Objects.requireNonNull(inputType, "Input type must not be null");
+        this.inputSchema = Objects.requireNonNull(inputSchema, "Input schema must not be null");
+        this.validator = Objects.requireNonNull(validator, "Schema validator must not be null");
     }
 
     /** The only Java type this contract can prepare arguments for. */
@@ -22,9 +25,9 @@ public final class AgentToolInputContract<I extends Record> {
         return inputType;
     }
 
-    /** Returns a JSON description, never the owned mutable schema tree. */
-    public String getInputSchema() {
-        return inputSchema;
+    /** Returns an independent schema tree; caller mutations cannot change this contract or its validator. */
+    public JsonNode getInputSchema() {
+        return inputSchema.deepCopy();
     }
 
     /**

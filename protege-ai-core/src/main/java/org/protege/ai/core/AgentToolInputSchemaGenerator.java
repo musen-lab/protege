@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import com.fasterxml.jackson.annotation.OptBoolean;
 import com.fasterxml.jackson.databind.JavaType;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.JsonSerializable;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.introspect.BeanPropertyDefinition;
@@ -90,7 +91,7 @@ final class AgentToolInputSchemaGenerator {
     }
 
     /** Generates a concrete, non-generic input record's schema. */
-    String generateInputSchema(Class<?> type) {
+    JsonNode generateInputSchema(Class<?> type) {
         Objects.requireNonNull(type, "Schema type must not be null");
         if (!type.isRecord()) {
             throw unsupported("tool input must be a concrete record: " + type.getName());
@@ -101,7 +102,7 @@ final class AgentToolInputSchemaGenerator {
         checkType(mapper.constructType(type), new HashSet<>());
         var inputSchema = generator.generateSchema(type);
         inputSchema.remove("$schema");
-        return inputSchema.toString();
+        return inputSchema;
     }
 
     private static boolean isRequired(MemberScope<?, ?> member) {

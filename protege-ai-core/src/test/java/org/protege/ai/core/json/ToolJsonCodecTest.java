@@ -63,8 +63,7 @@ public class ToolJsonCodecTest {
         var annotated = new AnnotatedInput("Pizza");
         assertEquals("{\"q\":\"Pizza\"}", codec.serialize(annotated));
         assertEquals(annotated, codec.deserialize(codec.serialize(annotated), AnnotatedInput.class));
-        var schema = JsonMapper.builder().build().readTree(
-                inputs.forType(AnnotatedInput.class).getInputSchema());
+        var schema = inputs.forType(AnnotatedInput.class).getInputSchema();
         assertEquals("Text to search", schema.at("/properties/q/description").asText());
         assertFalse(schema.path("properties").has("query"));
         assertEquals(annotated, new AgentToolInputProcessor(codec).process(
@@ -151,7 +150,7 @@ public class ToolJsonCodecTest {
         var value = new DecimalInput(expected);
         assertEquals(value, codec.deserialize(codec.serialize(value), DecimalInput.class));
         var mapper = JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build();
-        var schema = mapper.readTree(inputs.forType(DecimalInput.class).getInputSchema());
+        var schema = inputs.forType(DecimalInput.class).getInputSchema();
         assertFalse(schema.at("/properties/amount").has("default"));
         assertEquals("null", codec.serialize(null));
         assertNull(codec.deserialize("null", Input.class));

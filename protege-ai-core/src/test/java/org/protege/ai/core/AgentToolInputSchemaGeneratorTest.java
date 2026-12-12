@@ -52,13 +52,13 @@ public class AgentToolInputSchemaGeneratorTest {
     public void acceptsConcreteAndEmptyRecords() throws Exception {
         var generator = new AgentToolInputSchemaGenerator(ToolJsonConfiguration.createJsonMapper());
         var mapper = new ObjectMapper();
-        var json = mapper.readTree(generator.generateInputSchema(Arguments.class));
+        var json = generator.generateInputSchema(Arguments.class);
         assertFalse(json.has("$schema"));
         assertEquals("object", json.path("type").asText());
         assertEquals("string", json.at("/properties/query/type").asText());
         assertEquals("array", json.at("/properties/labels/type").asText());
         assertFalse(json.path("additionalProperties").asBoolean(true));
-        assertEquals("object", mapper.readTree(generator.generateInputSchema(Empty.class)).path("type").asText());
+        assertEquals("object", generator.generateInputSchema(Empty.class).path("type").asText());
     }
 
     @Test
@@ -84,7 +84,7 @@ public class AgentToolInputSchemaGeneratorTest {
     @Test
     public void componentsKeepPlainJavaTypesButRejectEveryOwlFamily() throws Exception {
         var generator = new AgentToolInputSchemaGenerator(ToolJsonConfiguration.createJsonMapper());
-        var json = new ObjectMapper().readTree(generator.generateInputSchema(NestedValues.class));
+        var json = generator.generateInputSchema(NestedValues.class);
         assertEquals("integer", json.at("/properties/bean/properties/count/type").asText());
         assertEquals("string", json.at("/properties/scope/type").asText());
         assertEquals("array", json.at("/properties/counts/type").asText());

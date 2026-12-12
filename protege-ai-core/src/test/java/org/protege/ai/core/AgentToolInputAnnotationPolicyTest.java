@@ -59,7 +59,7 @@ public class AgentToolInputAnnotationPolicyTest {
     public void supportedAnnotationsDescribeNamesDescriptionsAndEnumsWithoutDefaultPolicy() throws Exception {
         var contract = inputs.forType(SearchInput.class);
         var mapper = new ObjectMapper();
-        var schema = mapper.readTree(contract.getInputSchema());
+        var schema = contract.getInputSchema();
         assertEquals("Search input", schema.path("description").asText());
         assertEquals("Label to find", schema.at("/properties/q/description").asText());
         assertFalse(schema.path("properties").has("query"));
@@ -86,7 +86,7 @@ public class AgentToolInputAnnotationPolicyTest {
 
     @Test
     public void onlyExplicitIsRequiredFalseMakesAPropertyOptional() throws Exception {
-        var schema = new ObjectMapper().readTree(inputs.forType(Requiredness.class).getInputSchema());
+        var schema = inputs.forType(Requiredness.class).getInputSchema();
         String required = schema.path("required").toString();
         for (String name : List.of("legacy", "defaultChoice", "explicit")) {
             assertTrue(required, required.contains("\"" + name + "\""));
@@ -104,7 +104,7 @@ public class AgentToolInputAnnotationPolicyTest {
     public void otherJsonPropertyMetadataIsAcceptedWithoutChangingTheJsonName() throws Exception {
         var contract = inputs.forType(Metadata.class);
         var mapper = new ObjectMapper();
-        assertTrue(mapper.readTree(contract.getInputSchema()).path("properties").has("renamed"));
+        assertTrue(contract.getInputSchema().path("properties").has("renamed"));
         assertTrue(contract.validate(mapper.readTree("{\"renamed\":\"value\"}")).isEmpty());
         assertEquals("{\"renamed\":\"value\"}", jsonCodec.serialize(new Metadata("value")));
     }

@@ -3,6 +3,8 @@ package org.protege.ai.core;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.OptBoolean;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.Test;
 
 import java.util.List;
@@ -14,6 +16,7 @@ public class AgentToolInputContractTest {
     private final ToolJsonCodec jsonCodec = new ToolJsonCodec(jsonMapper.reader(), jsonMapper.writer());
     private final AgentToolInputContractFactory inputs = new AgentToolInputContractFactory(jsonMapper);
     public record Text(String value) {}
+    public record Nested(Text first, List<Text> items) {}
     public record Count(int value) {
         static int constructed;
         public Count { constructed++; }
@@ -41,8 +44,8 @@ public class AgentToolInputContractTest {
         assertSame(Text.class, text.getInputType());
         assertSame(Count.class, number.getInputType());
         var mapper = new ObjectMapper();
-        assertEquals("string", mapper.readTree(text.getInputSchema()).at("/properties/value/type").asText());
-        assertEquals("integer", mapper.readTree(number.getInputSchema()).at("/properties/value/type").asText());
+        assertEquals("string", text.getInputSchema().at("/properties/value/type").asText());
+        assertEquals("integer", number.getInputSchema().at("/properties/value/type").asText());
         assertEquals(new Text("Pizza"), processor.process("{\"value\":\"Pizza\"}", text));
         assertEquals(7, processor.process("{\"value\":7}", number).value());
         assertThrows(InvalidToolArgumentsException.class, () -> processor.process("{\"value\":7}", text));
@@ -56,7 +59,7 @@ public class AgentToolInputContractTest {
         var codec = jsonCodec;
         var first = new AgentToolInputProcessor(codec);
         var second = new AgentToolInputProcessor(codec);
-        String description = contract.getInputSchema();
+        var description = contract.getInputSchema();
         var value = first.process("{\"values\":[{\"count\":9}],\"note\":\"supplied\"}", contract);
         assertEquals(List.of(new Child(9)), value.values());
         assertEquals("supplied", value.note());
@@ -97,7 +100,7 @@ public class AgentToolInputContractTest {
     @Test
     public void invalidAndRecursiveDefaultAnnotationsDoNotPreventPreparationOrChangeValidation() throws Exception {
         var invalid = inputs.forType(InvalidDefault.class);
-        assertFalse(jsonMapper.readTree(invalid.getInputSchema()).at("/properties/value").has("default"));
+        assertFalse(invalid.getInputSchema().at("/properties/value").has("default"));
         assertTrue(invalid.validate(jsonMapper.readTree("{\"value\":8}")).isEmpty());
         assertFalse(invalid.validate(jsonMapper.readTree("{\"value\":\"wrong\"}")).isEmpty());
         var contract = inputs.forType(RecursiveDefault.class);
@@ -116,6 +119,32 @@ public class AgentToolInputContractTest {
         var processor = new AgentToolInputProcessor(jsonCodec);
         assertThrows(InvalidToolArgumentsException.class, () -> processor.process("{}", contract));
         assertEquals(new Child(8), processor.process("{\"count\":8}", contract));
+    }
+
+    @Test
+    public void accessorAndSpecificationMutationsCannotChangeSchemaOrValidation() throws Exception {
+        var contract = inputs.forType(Nested.class);
+        var expected = contract.getInputSchema();
+        assertTrue(expected.has("$defs"));
+        var first = contract.getInputSchema();
+        var second = contract.getInputSchema();
+        assertNotSame(first, second);
+        assertNotSame(first.get("properties"), second.get("properties"));
+        assertNotSame(first.get("$defs"), second.get("$defs"));
+        ((ObjectNode) first.get("properties")).removeAll();
+        ((ArrayNode) first.get("required")).removeAll();
+        ((ObjectNode) first.get("$defs")).removeAll();
+        var specification = jsonMapper.createObjectNode();
+        specification.set("parameters", second);
+        ((ObjectNode) specification.get("parameters")).removeAll();
+        assertEquals(expected, contract.getInputSchema());
+        String valid = "{\"first\":{\"value\":\"one\"},\"items\":[{\"value\":\"two\"}]}";
+        assertTrue(contract.validate(jsonMapper.readTree(valid)).isEmpty());
+        assertFalse(contract.validate(jsonMapper.readTree("{\"first\":{\"value\":7},\"items\":[]}")).isEmpty());
+        assertFalse(contract.validate(jsonMapper.readTree("{\"first\":{\"value\":\"one\"},\"items\":[null]}")).isEmpty());
+        assertEquals(new Nested(new Text("one"), List.of(new Text("two"))),
+                new AgentToolInputProcessor(jsonCodec).process(valid, contract));
+        assertEquals(expected, jsonMapper.readTree(contract.getInputSchema().toString()));
     }
 
     @Test

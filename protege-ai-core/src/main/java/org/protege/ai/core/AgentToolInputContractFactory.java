@@ -1,10 +1,13 @@
 package org.protege.ai.core;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.ObjectReader;
-import com.networknt.schema.*;
+import com.networknt.schema.JsonSchema;
+import com.networknt.schema.JsonSchemaFactory;
+import com.networknt.schema.PathType;
+import com.networknt.schema.SchemaLocation;
+import com.networknt.schema.SchemaValidatorsConfig;
+import com.networknt.schema.SpecVersion;
 import com.networknt.schema.resource.ClasspathSchemaLoader;
 
 import java.util.Objects;
@@ -13,7 +16,6 @@ public class AgentToolInputContractFactory {
 
     private final AgentToolInputSchemaGenerator generator;
     private final JsonSchemaFactory schemas;
-    private final ObjectReader schemaReader;
 
     public AgentToolInputContractFactory(ObjectMapper mapper) {
         this(mapper, createSchemaFactory(Objects.requireNonNull(mapper, "JSON mapper must not be null")));
@@ -22,27 +24,14 @@ public class AgentToolInputContractFactory {
     AgentToolInputContractFactory(ObjectMapper mapper, JsonSchemaFactory schemas) {
         Objects.requireNonNull(mapper, "JSON mapper must not be null");
         this.schemas = Objects.requireNonNull(schemas, "Schema factory must not be null");
-        this.schemaReader = mapper.readerFor(JsonNode.class);
         this.generator = new AgentToolInputSchemaGenerator(mapper);
     }
 
     public <I extends Record> AgentToolInputContract<I> forType(Class<I> inputType) {
         Objects.requireNonNull(inputType, "Input type must not be null");
-        String schema = generator.generateInputSchema(inputType);
-        JsonNode document;
-        try {
-            document = schemaReader.readValue(schema);
-        } catch (JsonProcessingException e) {
-            throw new IllegalArgumentException("Invalid generated tool schema", e);
-        }
-        return new AgentToolInputContract<>(inputType, document.toString(), compile(document));
-    }
-
-    private static JsonSchemaFactory createSchemaFactory(ObjectMapper mapper) {
-        // Swing's context class loader cannot see resources private to this OSGi bundle.
-        return JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012,
-                builder -> builder.jsonMapper(mapper).schemaLoaders(loaders -> loaders.add(
-                        new ClasspathSchemaLoader(AgentToolInputContract.class::getClassLoader))));
+        var schema = generator.generateInputSchema(inputType).deepCopy();
+        var validator = compile(schema);
+        return new AgentToolInputContract<>(inputType, schema, validator);
     }
 
     private JsonSchema compile(JsonNode document) {
@@ -57,4 +46,12 @@ public class AgentToolInputContractFactory {
         validator.initializeValidators();
         return validator;
     }
+
+    private static JsonSchemaFactory createSchemaFactory(ObjectMapper mapper) {
+        // Swing's context class loader cannot see resources private to this OSGi bundle.
+        return JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012,
+                builder -> builder.jsonMapper(mapper).schemaLoaders(loaders -> loaders.add(
+                        new ClasspathSchemaLoader(AgentToolInputContract.class::getClassLoader))));
+    }
+
 }

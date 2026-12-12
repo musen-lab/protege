@@ -33,12 +33,11 @@ public class AgentToolSchemaTest {
                             Scope scope, List<Match> matches) {}
     public record Empty() {}
 
-    private String schema(Class<?> input) {
+    private JsonNode schema(Class<?> input) {
         return new AgentToolInputSchemaGenerator(ToolJsonConfiguration.createJsonMapper()).generateInputSchema(input);
     }
 
-    private JsonSchema checkedSchema(String json) throws Exception {
-        JsonNode schema = mapper.readTree(json);
+    private JsonSchema checkedSchema(JsonNode schema) throws Exception {
         assertFalse(schema.has("$schema"));
         var meta = validator.getSchema(SchemaLocation.of("https://json-schema.org/draft/2020-12/schema"));
         assertTrue(meta.validate(schema).toString(), meta.validate(schema).isEmpty());
@@ -49,7 +48,7 @@ public class AgentToolSchemaTest {
     public void schemasDescribeNamesEnumsAndNestedValuesWithoutToolsOrRegistry() throws Exception {
         var schema = schema(Arguments.class);
         var input = checkedSchema(schema);
-        var tree = mapper.readTree(schema);
+        var tree = schema;
         assertEquals("Search arguments", tree.get("description").asText());
         assertEquals("Label to find", tree.at("/properties/label/description").asText());
         assertFalse(tree.get("properties").has("name"));
@@ -122,7 +121,7 @@ public class AgentToolSchemaTest {
         var contract = new AgentToolInputContractFactory(ToolJsonConfiguration.createJsonMapper())
                 .forType(UnappliedDefault.class);
         var mapper = new ObjectMapper();
-        assertFalse(mapper.readTree(contract.getInputSchema()).at("/properties/scope").has("default"));
+        assertFalse(contract.getInputSchema().at("/properties/scope").has("default"));
         assertFalse(contract.validate(mapper.readTree("{}")).isEmpty());
         assertTrue(contract.validate(mapper.readTree("{\"scope\":\"ALL\"}")).isEmpty());
     }

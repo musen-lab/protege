@@ -35,7 +35,7 @@ public class AgentToolValidationTest {
 
     @Test
     public void schemasKeepOptionalAndNullRulesWithoutAdvertisingDefaultPolicy() throws Exception {
-        var schema = new ObjectMapper().readTree(new AgentToolInputSchemaGenerator(ToolJsonConfiguration.createJsonMapper()).generateInputSchema(Search.class));
+        var schema = new AgentToolInputSchemaGenerator(ToolJsonConfiguration.createJsonMapper()).generateInputSchema(Search.class);
         assertEquals("[\"label\"]", schema.get("required").toString());
         assertFalse(schema.at("/properties/scope").has("default"));
         assertEquals("string", schema.at("/properties/note/type").asText());

@@ -27,13 +27,23 @@ public class AgentToolInputContractPublicApiTest {
     @Test
     public void externalClientsObtainSchemaStringsThroughThePublicContract() throws Exception {
         var contract = inputs.forType(Input.class);
-        String schemaJson = contract.getInputSchema();
-        var schema = mapper.readTree(schemaJson);
+        JsonNode schema = contract.getInputSchema();
         assertSame(Input.class, contract.getInputType());
         assertFalse(schema.has("$schema"));
         assertEquals("object", schema.path("type").asText());
         assertEquals("string", schema.at("/properties/name/type").asText());
         assertEquals("[\"name\"]", schema.path("required").toString());
+    }
+
+    @Test
+    public void publicConstructionUsesTheFactoryAndExposesNodeMetadata() throws Exception {
+        assertEquals(0, AgentToolInputContract.class.getConstructors().length);
+        assertEquals(JsonNode.class, AgentToolInputContract.class.getMethod("getInputSchema").getReturnType());
+        var contract = inputs.forType(Input.class);
+        var specification = mapper.createObjectNode();
+        specification.set("parameters", contract.getInputSchema());
+        assertTrue(specification.path("parameters").isObject());
+        assertEquals(contract.getInputSchema(), specification.get("parameters"));
     }
 
     @Test
@@ -46,7 +56,7 @@ public class AgentToolInputContractPublicApiTest {
         assertEquals(before, input);
         assertFalse(input.has("children"));
         assertFalse(input.has("note"));
-        assertFalse(mapper.readTree(contract.getInputSchema()).at("/properties/children").has("default"));
+        assertFalse(contract.getInputSchema().at("/properties/children").has("default"));
     }
 
     @Test
@@ -66,7 +76,7 @@ public class AgentToolInputContractPublicApiTest {
     @Test
     public void suppliedNestedValuesAndExplicitNullsArePreservedAcrossRepeatedValidation() throws Exception {
         var contract = inputs.forType(Input.class);
-        String schema = contract.getInputSchema();
+        JsonNode schema = contract.getInputSchema();
         JsonNode input = mapper.readTree("{\"name\":\"first\",\"children\":[{\"count\":99},{}],\"note\":\"supplied\"}");
         JsonNode before = input.deepCopy();
         JsonNode children = input.get("children");

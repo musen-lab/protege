@@ -102,7 +102,7 @@ public class OntologyCountsToolTest {
         var arguments = processor.process(codec.serialize(new OntologyCountsArguments(iri)), contract);
         assertEquals(new OntologyCountsArguments(iri), arguments);
         assertEquals(iri, arguments.getOntologyIri());
-        var schema = mapper.readTree(contract.getInputSchema());
+        var schema = contract.getInputSchema();
         assertEquals("[\"ontologyIri\"]", schema.path("required").toString());
         assertTrue(schema.at("/properties/ontologyIri/description").asText().contains("declared IRI"));
         assertEquals(0, mapper.readTree(tool.execute(arguments)).path("axiomCount").asInt());

@@ -98,7 +98,7 @@ public class AgentToolInputFactoryTest {
         assertEquals(new Text("Pizza"), processor.process("{\"value\":\"Pizza\"}", text));
         assertThrows(InvalidToolArgumentsException.class, () -> processor.process("{\"value\":7}", text));
         assertThrows(InvalidToolArgumentsException.class, () -> processor.process("{\"value\":\"Pizza\"}", count));
-        String schema = defaults.getInputSchema();
+        var schema = defaults.getInputSchema();
         processor.process("{\"children\":[{\"count\":3}]}", defaults).children().clear();
         assertEquals(new Defaults(null), processor.process("{}", inputs.forType(Defaults.class)));
         assertEquals(new Defaults(null), processor.process("{}", defaults));

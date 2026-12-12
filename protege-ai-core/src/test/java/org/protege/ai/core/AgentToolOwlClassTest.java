@@ -43,7 +43,7 @@ public class AgentToolOwlClassTest {
     public void plainInputsKeepOntologyInterpretationInsideTheTool() throws Exception {
         var processor = new AgentToolInputProcessor(jsonCodec);
         assertEquals(new Input("Pizza"), processor.process("{\"classIri\":\"Pizza\"}", inputs.forType(Input.class)));
-        var schema = new ObjectMapper().readTree(new AgentToolInputSchemaGenerator(ToolJsonConfiguration.createJsonMapper()).generateInputSchema(Input.class));
+        var schema = new AgentToolInputSchemaGenerator(ToolJsonConfiguration.createJsonMapper()).generateInputSchema(Input.class);
         assertEquals("string", schema.at("/properties/classIri/type").asText());
         assertFalse(schema.at("/properties/classIri").has("format"));
     }
