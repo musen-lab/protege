@@ -91,6 +91,7 @@
 		<module>protege-ai-api</module>
 		<module>protege-ai-core</module>
 		<module>protege-ai-tools</module>
+		<module>protege-ai-chat</module>
 		<module>protege-ai-example</module>
 		<module>protege-desktop</module>
 	</modules>
