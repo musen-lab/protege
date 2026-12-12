@@ -95,18 +95,18 @@ var tools = registry.listTools();
 // Separately, when an agent adapter needs JSON schemas:
 var mapper = ToolJsonConfiguration.createJsonMapper(); // Keep once per consuming caller/window scope.
 var codec = new ToolJsonCodec(mapper.reader(), mapper.writer());
-var inputs = new AgentToolInputContract.Factory(mapper);
-var contract = inputs.forType(ClassReferenceArguments.class);
-String inputSchema = contract.schemaJson();
+var inputs = new AgentToolInputContractFactory(mapper);
+var tool = new OntologyCountsTool(editorKit.getOWLModelManager().getOWLOntologyManager());
+var contract = inputs.forType(tool.getInputType());
+var specification = mapper.createObjectNode()
+        .put("name", tool.getName())
+        .put("description", tool.getDescription());
+specification.set("parameters", contract.getInputSchema()); // JsonNode, not escaped JSON text.
 
-// A single call, outside any agent loop:
+// A single call for an already-loaded ontology, outside any agent loop:
 var processor = new AgentToolInputProcessor(codec);
-var classTool = new ClassReferenceTool(editorKit.getOWLModelManager().getOWLDataFactory());
-AgentToolResult<?> result = classTool.execute(processor.process("{\"classIri\":\"https://example.org/Pizza\"}", contract));
-if (result instanceof AgentToolResult.Success<?> success
-        && success.payload() instanceof ClassReferenceResult data) {
-    String owlJson = new OwlJsonSerializer().serialize(data.owlClass());
-}
+String result = tool.execute(processor.process(
+        "{\"ontologyIri\":\"https://example.org/ontology\"}", contract));
 ```
 
 The registry has no JSON-service dependency or execution method. The caller creates

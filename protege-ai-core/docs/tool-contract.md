@@ -62,7 +62,7 @@ public record SearchArguments(
   schemas where their behavior is not part of the supported contract. This does
   not restrict ordinary DTO output serialization.
 
-A retained `AgentToolInputContract.Factory` generates and compiles the matching schema
+A retained `AgentToolInputContractFactory` generates and compiles the matching schema
 without separate default checks. `AgentToolInputProcessor.process` validates the supplied JSON
 against that call's contract, then binds its record without inserting properties.
 Required controls presence; explicit JSON nulls are always invalid tool input. Missing
@@ -75,16 +75,32 @@ available; it has no structured details API.
 
 `AgentToolInputContract<I>` is a prepared record type and its matching compiled schema.
 `inputs.forType(Input.class)` generates the schema from that same class, compiles it
-and validates the schema itself before publication; private construction prevents unrelated
+and validates the schema itself before publication; factory-only construction prevents unrelated
 type/schema pairings. At the consuming caller/window boundary, create a mapper with
 public `ToolJsonConfiguration.createJsonMapper()`, then independently construct
 `new ToolJsonCodec(mapper.reader(), mapper.writer())` and
-`new AgentToolInputContract.Factory(mapper)`. Retain/reuse those collaborators for
+`new AgentToolInputContractFactory(mapper)`. Retain/reuse those collaborators for
 the caller scope, not once per request/type. The factory owns only contract/schema
 preparation and never creates, owns or exposes a codec. There is no global mutable
 mapper access or class-keyed cache; the caller keeps mapper configuration fixed.
-The contract owns validation against its compiled schema. `inputType()` and immutable
-`schemaJson()` text expose metadata, not the owned mutable schema tree.
+The generator returns a `JsonNode` directly; preparation does not serialize and parse
+that schema. The factory deep-copies it once before meta-validation and compilation,
+then transfers that exact owned snapshot and its compiled validator through the
+package-private contract constructor. It retains no schema-node cache or mutable
+caller alias. The contract performs no compilation and no additional construction
+copy; its validator and stored schema describe the same prepared snapshot.
+`getInputType()` exposes the type and public `JsonNode getInputSchema()` returns a new
+deep copy on every call. Callers cannot change later accessor results or validation
+by mutating the original node, an accessor result, or a tool-specification tree.
+Use `getInputSchema().toString()` explicitly when text is needed; no separate string
+accessor is provided.
+
+```java
+var specification = mapper.createObjectNode()
+        .put("name", tool.getName())
+        .put("description", tool.getDescription());
+specification.set("parameters", contract.getInputSchema());
+```
 
 Public `validate(JsonNode value)` returns up to three sorted validation error messages;
 an empty list means valid input. It does not modify the supplied tree, even on failure:
@@ -94,7 +110,7 @@ neither binds a DTO nor invokes a tool; the processor calls it before binding.
 
 `AgentToolInputProcessor(codec)` has no class-level type parameter and retains only the
 injected codec. Its `<I extends Record> I process(String, AgentToolInputContract<I>)` method
-always parses, validates the supplied JSON, then binds to `contract.inputType()`.
+always parses, validates the supplied JSON, then binds to `contract.getInputType()`.
 The contract is a per-call argument, not processor state. One processor handles
 multiple contracts without sharing argument data or inserting defaults. The old reader
 abstraction is removed. The generator keeps a private requiredness predicate using
@@ -129,7 +145,7 @@ mappers. The caller supplies canonical views from `ToolJsonConfiguration.createJ
 sharing that same configured mapper with contract preparation. Its output representation
 was verified against the former output configuration. Keep mapper/factory configuration
 fixed after assembly. The schema generator and its constructor are package-private;
-external clients use `inputs.forType(InputRecord.class).schemaJson()`.
+external clients use `inputs.forType(InputRecord.class).getInputSchema()`.
 Factory contract preparation is synchronized; per-call JSON trees remain
 independent, without serializing processing itself. Concurrency checks are bounded,
 not a claim that underlying generators/factories can be prepared concurrently.
@@ -188,7 +204,7 @@ failures with `Failed<T>` payloads and use `payload()` rather than status/messag
 services and the former schema-coupled codec APIs are removed. A deprecated message/code
 `AgentToolException` remains for legacy clients, not as the new failure convention.
 Use `AgentToolInputProcessor.process(inputJson, contract)` for validated model arguments and `ToolJsonCodec`
-for ordinary DTO serialization/binding. Public contract `schemaJson()` replaces client
+for ordinary DTO serialization/binding. Public contract `getInputSchema()` replaces client
 access to the mixed schema generator; the package-private generator has no output-schema API. The OWL serializer and input schema
 generator do not require a data factory;
 OWLObject construction belongs inside tool execution.

@@ -12,7 +12,7 @@ result serialization, and agent-framework orchestration are separate concerns.
 | `AgentToolRegistry` | Eager per-window loading, basic metadata checks, lookup, and disposal. |
 | `AgentToolInputSchemaGenerator` (internal) | Generate JSON Schema for concrete, non-generic input records during contract preparation. |
 | `AgentToolInputContract<I extends Record>` | Own one record type and its matching compiled schema and nonmutating validation. |
-| `AgentToolInputContract.Factory` | Prepare matching input contracts using an injected mapper and reusable generator/schema engine; no codec ownership. |
+| `AgentToolInputContractFactory` | Prepare matching input contracts using an injected mapper and reusable generator/schema engine; no codec ownership. |
 | `AgentToolInputProcessor` | Stateless parsing, nonmutating validation and binding; codec injected once, typed contract supplied per call. |
 | `ToolJsonCodec` | Serialize DTO instances and deserialize JSON to a requested Java type; no schema/default policy. |
 | `OwlJsonSerializer` | Jackson-independent structural OWL output via OWL API visitors and JSON-P. |
@@ -100,16 +100,18 @@ The list is an unmodifiable snapshot; the registry owns the returned tools' life
 ## Describe and read arguments
 
 ```java
+record LookupArguments(String classIri) {}
 var mapper = ToolJsonConfiguration.createJsonMapper(); // Configure once per consuming caller/window scope.
 var codec = new ToolJsonCodec(mapper.reader(), mapper.writer());
-var inputs = new AgentToolInputContract.Factory(mapper);
-var contract = inputs.forType(ClassReferenceArguments.class);
-String schema = contract.schemaJson();
+var inputs = new AgentToolInputContractFactory(mapper);
+var contract = inputs.forType(LookupArguments.class);
+var schema = contract.getInputSchema(); // Independent JsonNode; no string parsing needed.
 var processor = new AgentToolInputProcessor(codec);
 var arguments = processor.process("{\"classIri\":\"https://example.org/Pizza\"}", contract);
 ```
 
-Clients obtain schema strings through `inputs.forType(InputRecord.class).schemaJson()`.
+Clients obtain independent schema nodes through `inputs.forType(InputRecord.class).getInputSchema()`.
+Use `getInputSchema().toString()` only when a consumer explicitly needs JSON text.
 The package-private `AgentToolInputSchemaGenerator` is a contract-preparation detail,
 not a client API. Only concrete, non-generic record root classes are accepted. Components may use supported scalars, lists, arrays, nested
 records and beans; OWL input types are rejected. It has no output-schema API or OWL
@@ -133,7 +135,12 @@ It does not parse or check annotation defaults. Preparation is synchronized beca
 concurrent generator/schema-factory preparation
 is not assumed safe. Contracts are
 not globally cached; retain prepared contracts where the consuming adapter needs them.
-It keeps its schema tree private; `inputType()` and `schemaJson()` expose metadata.
+The factory copies the generated node once, checks and compiles that exact owned
+snapshot, then transfers it and its validator to the contract without another copy.
+The contract holds prepared state and performs runtime validation; it does not compile
+schemas. `getInputType()` exposes the record type; `getInputSchema()` returns a fresh deep
+copy. Mutating the generator output, an accessor result or a specification's parameters
+cannot change the contract's schema or validation semantics.
 The public `validate(JsonNode)` operation returns up to three sorted validation
 errors (empty when valid) without modifying the supplied tree, including on failure.
 Missing properties remain absent, optional properties are not filled with null, and
