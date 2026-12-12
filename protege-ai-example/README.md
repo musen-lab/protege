@@ -1,13 +1,12 @@
 # Example tool plugin
 
-This plugin adds two tools to each ontology window. It has no agent or chat of
-its own. A **Tools → Run example tools...** menu item lets you try both tools
-without a model or API key. The plugin is not bundled with the desktop application.
+This plugin adds two tools to each ontology window. It has no agent, chat, or
+execution menu of its own. The plugin is not bundled with the desktop application.
 
 | Tool | What it does |
 | --- | --- |
 | `example_ontology_counts` | Counts asserted classes and axioms in the active ontology, excluding imports. |
-| `example_class_reference` | Returns an `OWLClass` unchanged to demonstrate conversion between Java and JSON. |
+| `example_class_reference` | Accepts a plain class-IRI DTO and returns a result containing a typed `OWLClass`, without changing the ontology. |
 
 ## Build and install
 
@@ -84,84 +83,73 @@ Then launch from the repository root:
 
 Keep the terminal open while Protégé runs. Startup messages appear there.
 
-## Try the tools
+## Discover the tools
 
-1. In the desktop application you just launched, open an ontology with **File → Open**.
-   You can use `protege-editor-owl/src/test/resources/ontologies/pizza.owl` from this repository.
-2. Choose **Tools → Run example tools...**.
-3. In the results window, check that both tools report `SUCCESS`. Each shows its
-   input JSON, Java result, and result JSON. The counts describe the active
-   ontology, excluding imports. The class reference returns the fixed IRI
-   `https://example.org/Pizza`; that class need not exist in your ontology.
-
-Neither tool changes the ontology. You can also run them on a new, empty ontology;
-the counts will be zero. If a tool fails, its status and message appear in the
-results window.
-
-The [menu action](src/main/java/org/protege/ai/example/RunExampleToolsAction.java)
-obtains the window's JSON service and calls both tools by name on a worker thread.
-It uses the tools discovered by the registry, rather than constructing them itself.
-
-## Call tools from your own plugin
-
-The Java snippets below belong in an agent or other plugin with access to an
-`OWLEditorKit`. They are not commands to paste into a terminal. The caller needs
-`protege-ai-api` for the interfaces and `protege-ai-core` for `AgentToolServices`.
-
-Obtain the JSON service on the Swing thread and keep it for later calls:
+After the ontology window's registry hook has initialized, obtain the existing
+registry on the Swing thread. This getter does not create a registry:
 
 ```java
-JsonToolService jsonTools = AgentToolServices.getJsonTools(editorKit);
+ToolRegistry registry = AgentToolServices.getRegistry(editorKit);
+var tools = registry.listTools();
+
+// Separately, when an agent adapter needs JSON schemas:
+var mapper = ToolJsonConfiguration.createJsonMapper(); // Keep once per consuming caller/window scope.
+var codec = new ToolJsonCodec(mapper.reader(), mapper.writer());
+var inputs = new AgentToolInputContractFactory(mapper);
+var tool = new OntologyCountsTool(editorKit.getOWLModelManager().getOWLOntologyManager());
+var contract = inputs.forType(tool.getInputType());
+var specification = mapper.createObjectNode()
+        .put("name", tool.getName())
+        .put("description", tool.getDescription());
+specification.set("parameters", contract.getInputSchema()); // JsonNode, not escaped JSON text.
+
+// A single call for an already-loaded ontology, outside any agent loop:
+var processor = new AgentToolInputProcessor(codec);
+String result = tool.execute(processor.process(
+        "{\"ontologyIri\":\"https://example.org/ontology\"}", contract));
 ```
 
-Calls run on the caller's thread. Use a worker thread for expensive work.
-
-**Count ontology content:**
-
-```java
-AgentToolResult counts = jsonTools.execute("example_ontology_counts", "{}");
-```
-
-On success, `counts.content()` is JSON such as
-`{"classCount":98,"axiomCount":930}`. The values depend on the active ontology.
-Changing the active ontology changes the next call's target.
-
-**Convert a class reference:**
-
-```java
-AgentToolResult result = jsonTools.execute("example_class_reference",
-        "\"https://example.org/Pizza\"");
-
-if (result instanceof AgentToolResult.Success<?> success) {
-    OWLClass owlClass = OWLClass.class.cast(success.value());
-    String json = success.json();
-}
-```
-
-The result contains an `OWLClass` and the JSON string `"https://example.org/Pizza"`.
-The tool does not check whether that class exists or change the ontology.
-Relative IRIs such as `"Pizza"` fail validation.
-
-Failed calls return `ToolFailure` with a status, code, message, and field
-details where available. Tools report expected failures by throwing
-`AgentToolException`, for example when a required reasoner is unavailable.
-Unexpected exception messages stay in the application log. Treat
-successful result objects as read-only. See the [registry guide](../protege-ai-core/README.md)
-for threading and lifecycle rules.
+The registry has no JSON-service dependency or execution method. The caller creates
+one configured mapper and independently assembles codec views and the input-contract
+factory from it. The factory serves only contract preparation, not codec lookup.
+Reuse those collaborators for multiple input types; preparation is serialized while
+processing remains per-call. Schema generation needs only the concrete input record class, not loaded tools. `AgentToolInputProcessor`
+validates/converts model arguments using a contract supplied per call; `ToolJsonCodec`
+serializes DTOs and binds JSON
+to a requested Java type without schema/default policy. Tools return `Success<T>`
+or `Failed<T>` with application-defined payloads. Catalog assembly and the agent
+loop belong to the adapter.
+The example execution menu has been removed. Tool implementations retain their Java `execute`
+methods; the automated tests call owned tool instances directly. Neither tool
+changes the ontology. See the [registry guide](../protege-ai-core/README.md) for
+current discovery and lifecycle behavior.
 
 ## Use this plugin as a starting point
 
 | File | What to copy or adapt |
 | --- | --- |
-| [ClassReferenceTool](src/main/java/org/protege/ai/example/ClassReferenceTool.java) | A minimal tool with one shared definition and an `execute` method. |
-| [ClassReferenceToolFactory](src/main/java/org/protege/ai/example/ClassReferenceToolFactory.java) | A factory that exposes the definition and creates a tool. |
+| [ClassReferenceTool](src/main/java/org/protege/ai/example/ClassReferenceTool.java) | A minimal tool with explicit metadata/type accessors and an `execute` method. |
 | [OntologyCountsTool](src/main/java/org/protege/ai/example/OntologyCountsTool.java) | A tool that looks up the active ontology once per call. |
-| [OntologyCountsToolFactory](src/main/java/org/protege/ai/example/OntologyCountsToolFactory.java) | Passing a dependency from the editor kit into a tool. |
-| [plugin.xml](src/main/resources/plugin.xml) | One extension entry per tool, each pointing to its factory. |
-| [RunExampleToolsAction](src/main/java/org/protege/ai/example/RunExampleToolsAction.java) | Calling registered tools from a menu and showing their results. Optional for tools used only by an agent. |
+| [ClassReferenceArguments](src/main/java/org/protege/ai/example/ClassReferenceArguments.java) | Input record with a plain IRI string; the tool validates and interprets it inside `execute()`. |
+| [ClassReferenceResult](src/main/java/org/protege/ai/example/ClassReferenceResult.java) | A concrete result wrapper retaining the typed OWL class for Protégé. |
+| [ClassReferenceToolFactory](src/main/java/org/protege/ai/example/ClassReferenceToolFactory.java) | Constructor injection of the window's data factory into the tool, not into JSON support. |
+| [OntologyCountsToolFactory](src/main/java/org/protege/ai/example/OntologyCountsToolFactory.java) | Constructor injection of a live ontology supplier from the editor kit. |
+| [plugin.xml](src/main/resources/plugin.xml) | One extension entry per tool, pointing to its factory class. |
 
-The factory and tool return the same definition. Core handles JSON and generates
-the schemas. Tool authors supply ordinary Java argument and result types.
+Each tool supplies its name, description, and concrete input record class. There is
+no output type parameter or output-class accessor. The factory has a public no-argument constructor; the tool may
+require dependencies in its constructor. `OntologyCountsToolFactory` supplies a live
+active-ontology lookup, stored in a final field. Neither tool needs a setup method.
+A success data record may hold OWL values, such as `ClassReferenceResult.owlClass()`.
+`ToolJsonCodec` writes the result's `payload` field using ordinary Jackson DTO
+serialization, without adding status/message fields. It has no OWL-specific
+handling or dependency on `OwlJsonSerializer`. Serialize OWL values explicitly with
+`OwlJsonSerializer`, as above, or convert them to ordinary DTO data before using the
+DTO serializer. Neither serializer wraps results or validates output schemas, and
+neither needs a data factory. `AgentToolInputContract.validate` checks supplied input
+without modifying it; `@JsonProperty.defaultValue` is ignored and no defaults are inserted. The
+stateless `AgentToolInputProcessor` parses, validates, then binds, separate from both
+output serialization and registry registration.
 See [input and result rules](../protege-ai-core/docs/tool-contract.md) for supported
 types, defaults, and nulls.
 
@@ -173,7 +161,5 @@ After building, run this from the repository root:
 mvn -pl protege-ai-example test
 ```
 
-The tests run without a window. They check ontology switching, class conversion,
-and the menu's calls and result text, including a missing tool. They also verify
-that the calls leave Pizza's axioms unchanged. Opening the menu and results window
-is covered by the manual steps above.
+The tests run without a window. They check metadata, ontology switching, and direct
+Java tool results, including that class reference calls leave Pizza's axioms unchanged.

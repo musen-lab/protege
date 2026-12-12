@@ -1,84 +1,104 @@
 package org.protege.ai.core;
 
+import com.github.jsonldjava.shaded.com.google.common.collect.ImmutableList;
 import org.protege.ai.api.AgentTool;
-import org.protege.ai.api.AgentToolDefinition;
-import org.protege.ai.api.AgentToolException;
-import org.protege.ai.api.AgentToolSource;
+import org.protege.ai.core.plugin.AgentToolPlugin;
+import org.protege.ai.core.plugin.AgentToolPluginLoader;
 import org.protege.ai.api.ToolRegistry;
-import org.protege.ai.api.ToolFailure;
-import org.protege.ai.api.ToolExecutionResult;
-import org.protege.editor.core.Disposable;
+import org.protege.editor.owl.model.OWLEditorKitHook;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
-import java.util.function.Consumer;
 
-import static org.protege.ai.api.ToolStatus.*;
+public final class AgentToolRegistry extends OWLEditorKitHook implements ToolRegistry {
 
-/** Owns the tools for one editor kit. Synchronous calls may run concurrently. */
-public final class AgentToolRegistry implements ToolRegistry, Disposable {
+    public static final String ID = "org.protege.ai.core.AgentToolRegistry";
 
     private static final Logger logger = LoggerFactory.getLogger(AgentToolRegistry.class);
 
-    private static final class Entry<I, O> {
-        final String sourceId;
-        final AgentToolDefinition<I, O> definition;
-        final AgentTool<I, O> tool;
-        int inFlight;
+    private record Entry(String sourceId, AgentTool<?> tool) {}
 
-        Entry(String sourceId, AgentToolDefinition<I, O> definition, AgentTool<I, O> tool) {
-            this.sourceId = sourceId;
-            this.definition = definition;
-            this.tool = tool;
-        }
-    }
-
-    private final Map<String, Entry<?, ?>> tools = new LinkedHashMap<>();
+    private final Map<String, Entry> tools = new LinkedHashMap<>();
     private final Map<String, String> claimedNames = new LinkedHashMap<>();
-    private final Consumer<AgentToolDefinition<?, ?>> checkDefinition;
+    private final boolean hookManaged;
+    private boolean hookInitializationStarted;
     private boolean disposed;
 
-    public AgentToolRegistry(Iterable<? extends AgentToolSource<?, ?>> sources) {
-        this(sources, definition -> {});
+    /** Used by Protégé; plugin loading starts in initialise(), after editor-kit setup. */
+    public AgentToolRegistry() {
+        hookManaged = true;
     }
 
-    // The desktop wiring supplies its contract check without making the registry depend on a format.
-    AgentToolRegistry(Iterable<? extends AgentToolSource<?, ?>> sources,
-                      Consumer<AgentToolDefinition<?, ?>> checkDefinition) {
-        this.checkDefinition = Objects.requireNonNull(checkDefinition);
-        sources.forEach(this::register);
+    /** Creates a standalone registry, without desktop hook setup. */
+    public AgentToolRegistry(Iterable<? extends AgentToolPlugin<?>> plugins) {
+        hookManaged = false;
+        plugins.forEach(this::register);
     }
 
-    /** Rejects duplicate names before constructing the second tool. */
-    public synchronized <I, O> boolean register(AgentToolSource<I, O> source) {
+    @Override
+    public synchronized void initialise() {
         if (disposed) {
             throw new IllegalStateException("Tool registry is closed");
         }
-        AgentTool<I, O> tool = null;
+        if (!hookManaged) {
+            throw new IllegalStateException("Standalone registries do not use desktop hook initialization");
+        }
+        if (hookInitializationStarted) {
+            return;
+        }
+        var editorKit = Objects.requireNonNull(getEditorKit(), "Editor kit must be supplied before initialization");
+        var existing = editorKit.get(ID);
+        if (existing != null && existing != this) {
+            throw new IllegalStateException("The editor kit already has an agent tool registry");
+        }
+        hookInitializationStarted = true;
+        try {
+            // Publish before tool callbacks. Initializers later stores this same object under this same ID.
+            editorKit.put(ID, this);
+            new AgentToolPluginLoader(editorKit).getPlugins().stream()
+                    .sorted(Comparator.comparing(AgentToolPlugin::getId))
+                    .forEach(this::register);
+        } catch (RuntimeException | LinkageError e) {
+            dispose();
+            throw e;
+        }
+    }
+
+    synchronized void requireAvailable() {
+        if (disposed) {
+            throw new IllegalStateException("Tool registry is closed");
+        }
+        if (hookManaged && !hookInitializationStarted) {
+            throw new IllegalStateException("The agent tool registry hook has not initialized");
+        }
+    }
+
+    /** Constructs tools to read metadata; rejects invalid or duplicate tools before initialization. */
+    public synchronized boolean register(AgentToolPlugin<?> plugin) {
+        requireAvailable();
+        AgentTool<?> tool = null;
         String sourceId = "<unknown>";
         try {
-            sourceId = Objects.requireNonNull(source.getId());
-            AgentToolDefinition<I, O> definition = Objects.requireNonNull(source.getDefinition());
-            String previous = claimedNames.putIfAbsent(definition.name(), sourceId);
+            sourceId = Objects.requireNonNull(plugin.getId());
+            tool = Objects.requireNonNull(plugin.newInstance(), "Tool plugin returned null");
+            String name = requireText(tool.getName(), "Tool name");
+            String previous = claimedNames.putIfAbsent(name, sourceId);
             if (previous != null) {
-                logger.warn("Rejecting tool '{}' from '{}': already claimed by '{}'",
-                        definition.name(), sourceId, previous);
+                logger.warn("Rejecting tool '{}' from '{}': already claimed by '{}'", name, sourceId, previous);
+                disposeTool(tool, sourceId);
                 return false;
             }
-            checkDefinition.accept(definition);
-            tool = Objects.requireNonNull(source.newInstance(), "Tool factory returned null");
-            if (!definition.equals(tool.getDefinition())) {
-                throw new IllegalArgumentException("Tool definition does not match its factory's definition");
-            }
+            requireText(tool.getDescription(), "Tool description");
+            requireInputType(tool.getInputType());
             tool.initialise();
-            tools.put(definition.name(), new Entry<>(sourceId, definition, tool));
+            tools.put(name, new Entry(sourceId, tool));
             return true;
         } catch (Exception | LinkageError e) {
             logger.warn("Could not load tool from '{}'", sourceId, e);
@@ -89,109 +109,52 @@ public final class AgentToolRegistry implements ToolRegistry, Disposable {
         }
     }
 
-    @Override
-    public synchronized List<AgentToolDefinition<?, ?>> listTools() {
-        return tools.values().stream().<AgentToolDefinition<?, ?>>map(entry -> entry.definition).toList();
-    }
-
-    @Override
-    public synchronized Optional<AgentToolDefinition<?, ?>> findTool(String name) {
-        return Optional.ofNullable(tools.get(name)).map(entry -> entry.definition);
-    }
-
-    /** Checks Java argument/result types and invokes synchronously. Does not apply schema rules or defaults. */
-    @Override
-    public ToolExecutionResult execute(String name, Object arguments) {
-        return execute(name, definition -> arguments, (definition, result) -> result);
-    }
-
-    @FunctionalInterface
-    interface ArgumentReader {
-        Object read(AgentToolDefinition<?, ?> definition) throws Exception;
-    }
-
-    @FunctionalInterface
-    interface ResultProcessor {
-        Object process(AgentToolDefinition<?, ?> definition, Object result) throws Exception;
-    }
-
-    // Keep the tool in flight through input preparation and result processing, outside the registry lock.
-    ToolExecutionResult execute(String name, ArgumentReader reader, ResultProcessor processor) {
-        Entry<?, ?> entry;
-        synchronized (this) {
-            if (disposed) {
-                return new ToolFailure(REGISTRY_CLOSED, "Tool registry is closed");
-            }
-            entry = tools.get(name);
-            if (entry == null) {
-                return new ToolFailure(NO_SUCH_TOOL, "No such tool: " + name);
-            }
-            entry.inFlight++;
+    private static String requireText(String value, String label) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(label + " must not be blank");
         }
-        try {
-            Object arguments = reader.read(entry.definition);
-            if (!entry.definition.argumentType().isInstance(arguments)) {
-                return new ToolFailure(INVALID_INPUT, "Arguments must be a non-null "
-                        + entry.definition.argumentType().getSimpleName());
-            }
-            Object result = invoke(entry, arguments);
-            Object processed = processor.process(entry.definition, result);
-            return new ToolExecutionResult.Success<>(processed);
-        } catch (InvalidToolArgumentsException e) {
-            return new ToolFailure(INVALID_INPUT, e.getMessage(), INVALID_INPUT.name(), e.details());
-        } catch (AgentToolException e) {
-            return new ToolFailure(TOOL_ERROR, e.getMessage(), e.code(), e.details());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return new ToolFailure(INTERRUPTED, "Tool call was interrupted: " + name);
-        } catch (VirtualMachineError e) {
-            throw e;
-        } catch (Throwable e) {
-            String reference = UUID.randomUUID().toString();
-            logger.warn("Tool '{}' from '{}' failed (reference {})", name, entry.sourceId, reference, e);
-            return new ToolFailure(EXECUTION_ERROR,
-                    "Tool execution failed: " + name + ". See the application log (reference " + reference + ").");
-        } finally {
-            boolean disposeTool;
-            synchronized (this) {
-                entry.inFlight--;
-                disposeTool = disposed && entry.inFlight == 0;
-            }
-            if (disposeTool) {
-                disposeTool(entry.tool, entry.sourceId);
-            }
+        return value;
+    }
+
+    private static void requireInputType(Class<?> type) {
+        Objects.requireNonNull(type, "Tool input type must not be null");
+        if (!type.isRecord() || type.getTypeParameters().length != 0) {
+            throw new IllegalArgumentException("Tool input type must be a concrete, non-generic record");
         }
     }
 
-    /** Does not wait for running calls; each busy tool is disposed by its last returning call. */
+    @Override
+    public synchronized List<String> listTools() {
+        return tools.values().stream()
+                .map(Entry::tool)
+                .map(AgentTool::getName)
+                .collect(ImmutableList.toImmutableList());
+    }
+
+    @Override
+    public synchronized Optional<AgentTool<?>> findTool(String name) {
+        return Optional.ofNullable(tools.get(name)).map(Entry::tool);
+    }
+
+    /** Disposes the registered tools exactly once, in reverse registration order. */
     @Override
     public void dispose() {
-        List<Entry<?, ?>> idle = new ArrayList<>();
+        List<Entry> owned;
         synchronized (this) {
             if (disposed) {
                 return;
             }
             disposed = true;
-            for (Entry<?, ?> entry : tools.values()) {
-                if (entry.inFlight == 0) {
-                    idle.add(entry);
-                }
-            }
+            owned = new ArrayList<>(tools.values());
             tools.clear();
             claimedNames.clear();
         }
-        for (Entry<?, ?> entry : idle.reversed()) {
-            disposeTool(entry.tool, entry.sourceId);
+        for (Entry entry : owned.reversed()) {
+            disposeTool(entry.tool(), entry.sourceId());
         }
     }
 
-    private static <I, O> O invoke(Entry<I, O> entry, Object arguments) throws Exception {
-        I input = entry.definition.argumentType().cast(arguments);
-        O result = entry.tool.execute(input);
-        return entry.definition.resultType().cast(Objects.requireNonNull(result, "Tool returned null"));
-    }
-
-    private static void disposeTool(AgentTool<?, ?> tool, String sourceId) {
+    private static void disposeTool(AgentTool<?> tool, String sourceId) {
         try {
             tool.dispose();
         } catch (Exception | LinkageError e) {

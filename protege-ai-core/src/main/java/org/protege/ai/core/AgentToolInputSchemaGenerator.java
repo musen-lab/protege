@@ -4,19 +4,26 @@ import com.fasterxml.jackson.annotation.JsonClassDescription;
 import com.fasterxml.jackson.annotation.JacksonAnnotationsInside;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
+import com.fasterxml.jackson.annotation.OptBoolean;
 import com.fasterxml.jackson.databind.JavaType;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.JsonSerializable;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.introspect.BeanPropertyDefinition;
 import com.github.victools.jsonschema.generator.CustomDefinition;
 import com.github.victools.jsonschema.generator.MethodScope;
+import com.github.victools.jsonschema.generator.MemberScope;
 import com.github.victools.jsonschema.generator.Option;
 import com.github.victools.jsonschema.generator.OptionPreset;
 import com.github.victools.jsonschema.generator.SchemaGenerator;
 import com.github.victools.jsonschema.generator.SchemaGeneratorConfigBuilder;
 import com.github.victools.jsonschema.generator.SchemaVersion;
 import com.github.victools.jsonschema.module.jackson.JacksonModule;
-import org.semanticweb.owlapi.model.OWLClass;
+import org.semanticweb.owlapi.change.OWLOntologyChangeData;
+import org.semanticweb.owlapi.change.OWLOntologyChangeRecord;
+import org.semanticweb.owlapi.model.OWLImportsDeclaration;
+import org.semanticweb.owlapi.model.OWLOntologyChange;
+import org.semanticweb.owlapi.model.OWLOntologyID;
 import org.semanticweb.owlapi.model.OWLObject;
 
 import java.lang.reflect.AnnotatedElement;
@@ -26,10 +33,15 @@ import java.math.BigInteger;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Objects;
 import java.util.Set;
 
-/** Generates schemas only for types and annotations with a defined JSON representation. */
-final class ToolSchemaGenerator {
+/**
+ * Describes concrete, non-generic Java record tool inputs as JSON Schema.
+ * Components use supported plain Java values, not OWL types. This class does not
+ * serialize values, describe outputs, execute tools, or require an editor kit.
+ */
+final class AgentToolInputSchemaGenerator {
 
     private static final Set<Class<?>> SCALARS = Set.of(String.class, boolean.class, Boolean.class,
             byte.class, Byte.class, short.class, Short.class, int.class, Integer.class,
@@ -39,22 +51,15 @@ final class ToolSchemaGenerator {
     private final ObjectMapper mapper;
     private final SchemaGenerator generator;
 
-    ToolSchemaGenerator(ObjectMapper mapper) {
-        this.mapper = mapper;
+    AgentToolInputSchemaGenerator(ObjectMapper mapper) {
+        this.mapper = Objects.requireNonNull(mapper, "JSON mapper must not be null");
         var config = new SchemaGeneratorConfigBuilder(mapper, SchemaVersion.DRAFT_2020_12, OptionPreset.PLAIN_JSON)
                 .with(new JacksonModule())
                 .with(Option.GETTER_METHODS, Option.NONSTATIC_NONVOID_NONGETTER_METHODS,
                         Option.FIELDS_DERIVED_FROM_ARGUMENTFREE_METHODS,
-                        Option.NULLABLE_ARRAY_ITEMS_ALLOWED,
                         Option.FORBIDDEN_ADDITIONAL_PROPERTIES_BY_DEFAULT);
-        config.forFields().withRequiredCheck(ToolPropertyRules::required)
-                .withCustomDefinitionProvider(ToolPropertyRules::collectionSchema)
-                .withNullableCheck(ToolPropertyRules::nullable)
-                .withDefaultResolver(field -> ToolPropertyRules.defaultValue(field, mapper));
-        config.forMethods().withRequiredCheck(ToolPropertyRules::required)
-                .withCustomDefinitionProvider(ToolPropertyRules::collectionSchema)
-                .withNullableCheck(ToolPropertyRules::nullable)
-                .withDefaultResolver(method -> ToolPropertyRules.defaultValue(method, mapper))
+        config.forFields().withRequiredCheck(AgentToolInputSchemaGenerator::isRequired);
+        config.forMethods().withRequiredCheck(AgentToolInputSchemaGenerator::isRequired)
                 .withIgnoreCheck(method -> getterProperty(method).isEmpty())
                 .withPropertyNameOverrideResolver(method -> getterProperty(method)
                         .map(BeanPropertyDefinition::getName).orElse(null));
@@ -63,14 +68,6 @@ final class ToolSchemaGenerator {
                 .withNumberInclusiveMaximumResolver(type -> upperBound(type.getType().getErasedType()));
         // Use the mapper's enum names, including individually renamed constants.
         config.forTypesInGeneral().withCustomDefinitionProvider((type, context) -> {
-            if (type.getErasedType() == OWLClass.class) {
-                // Inline this scalar so collection-item nullability is not lost in a deferred reference.
-                return new CustomDefinition(mapper.createObjectNode()
-                        .put("type", "string").put("format", "iri")
-                        // The validator's IRI fallback accepts "//" and invalid schemes such as "1:".
-                        .put("pattern", "^[A-Za-z][A-Za-z0-9+.-]*:"),
-                        CustomDefinition.INLINE_DEFINITION, CustomDefinition.INCLUDING_ATTRIBUTES);
-            }
             Object[] constants = type.getErasedType().getEnumConstants();
             if (constants == null) {
                 return null;
@@ -91,6 +88,26 @@ final class ToolSchemaGenerator {
             return new CustomDefinition(schema);
         });
         generator = new SchemaGenerator(config.build());
+    }
+
+    /** Generates a concrete, non-generic input record's schema. */
+    JsonNode generateInputSchema(Class<?> type) {
+        Objects.requireNonNull(type, "Schema type must not be null");
+        if (!type.isRecord()) {
+            throw unsupported("tool input must be a concrete record: " + type.getName());
+        }
+        if (type.getTypeParameters().length != 0) {
+            throw unsupported("generic root " + type.getName() + "; use a concrete wrapper class");
+        }
+        checkType(mapper.constructType(type), new HashSet<>());
+        var inputSchema = generator.generateSchema(type);
+        inputSchema.remove("$schema");
+        return inputSchema;
+    }
+
+    private static boolean isRequired(MemberScope<?, ?> member) {
+        JsonProperty property = member.getAnnotationConsideringFieldAndGetter(JsonProperty.class);
+        return property == null || property.isRequired() != OptBoolean.FALSE;
     }
 
     private Optional<BeanPropertyDefinition> getterProperty(MethodScope method) {
@@ -120,20 +137,17 @@ final class ToolSchemaGenerator {
         return upper.negate().subtract(BigDecimal.ONE);
     }
 
-    String generate(Class<?> type) {
-        if (type.isPrimitive()) {
-            throw unsupported("primitive root " + type.getName() + "; use its wrapper class");
-        }
-        checkType(mapper.constructType(type), new HashSet<>());
-        return generator.generateSchema(type).toString();
-    }
-
     private void checkType(JavaType type, Set<JavaType> checked) {
         if (!checked.add(type)) {
             return;
         }
         Class<?> raw = type.getRawClass();
-        if (SCALARS.contains(raw) || raw == OWLClass.class) {
+        if (OWLObject.class.isAssignableFrom(raw) || OWLOntologyChange.class.isAssignableFrom(raw)
+                || OWLOntologyChangeData.class.isAssignableFrom(raw) || raw == OWLOntologyID.class
+                || OWLImportsDeclaration.class.isAssignableFrom(raw) || raw == OWLOntologyChangeRecord.class) {
+            throw unsupported("OWL input type " + raw.getName() + "; use plain Java fields and convert inside execute()");
+        }
+        if (SCALARS.contains(raw)) {
             return;
         }
         if (raw == List.class || raw.isArray() && raw != byte[].class && raw != char[].class) {
@@ -141,7 +155,6 @@ final class ToolSchemaGenerator {
             return;
         }
         if (raw == byte[].class || raw == char[].class || raw == Object.class
-                || OWLObject.class.isAssignableFrom(raw)
                 || raw.getName().startsWith("java.") || raw.isInterface()
                 || JsonSerializable.class.isAssignableFrom(raw)
                 || Modifier.isAbstract(raw.getModifiers())) {

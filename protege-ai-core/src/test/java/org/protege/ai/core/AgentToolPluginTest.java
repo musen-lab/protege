@@ -1,194 +1,319 @@
 package org.protege.ai.core;
 
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
+import org.eclipse.core.runtime.IExtension;
 import org.junit.Test;
 import org.protege.ai.api.AgentTool;
-import org.protege.ai.api.AgentToolDefinition;
 import org.protege.ai.api.AgentToolFactory;
-import org.protege.ai.core.plugin.AgentToolPluginImpl;
+import org.protege.ai.core.plugin.AgentToolPlugin;
 import org.protege.editor.core.Disposable;
+import org.protege.editor.core.editorkit.Initializers;
 import org.protege.editor.core.editorkit.plugin.EditorKitHookPluginImpl;
 import org.protege.editor.owl.OWLEditorKit;
-import org.protege.editor.owl.model.OWLModelManager;
-import org.semanticweb.owlapi.apibinding.OWLManager;
-import org.semanticweb.owlapi.model.IRI;
-import org.semanticweb.owlapi.model.OWLClass;
-import org.semanticweb.owlapi.model.OWLDataFactory;
-import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.UnaryOperator;
 
 import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
-import static org.protege.ai.api.ToolStatus.*;
 
 public class AgentToolPluginTest {
-
-    private static final AgentToolDefinition<String, String> DEFINITION =
-            new AgentToolDefinition<String, String>("test_tool", "Test tool", String.class, String.class);
+    public record Arguments(String value) {}
+    public record UnsupportedArguments(Object value) {}
 
     private OWLEditorKit editorKit() {
         var kit = mock(OWLEditorKit.class);
-        var manager = mock(OWLModelManager.class);
-        when(kit.getOWLModelManager()).thenReturn(manager);
-        when(manager.getOWLDataFactory()).thenReturn(OWLManager.getOWLDataFactory());
+        when(kit.getId()).thenReturn("OWLEditorKit");
         Map<Object, Disposable> objects = new HashMap<>();
         when(kit.get(any())).thenAnswer(call -> objects.get(call.getArgument(0)));
+        doAnswer(call -> { objects.put(call.getArgument(0), call.getArgument(1)); return null; }).when(kit).put(any(), any());
         doAnswer(call -> {
-            objects.put(call.getArgument(0), call.getArgument(1));
+            for (Disposable object : objects.values()) object.dispose();
+            objects.clear();
             return null;
-        }).when(kit).put(any(), any());
+        }).when(kit).dispose();
         return kit;
     }
 
-    public static class ClassFactory implements AgentToolFactory<OWLClass, OWLClass> {
-        public AgentToolDefinition<OWLClass, OWLClass> getDefinition() {
-            return new AgentToolDefinition<>("class_reference", "Return a class", OWLClass.class, OWLClass.class);
+    private AgentToolRegistry startRegistry(OWLEditorKit kit) throws Exception {
+        var extension = TestPluginRuntime.extension(AgentToolRegistry.ID, AgentToolRegistry.class.getName());
+        var hook = new EditorKitHookPluginImpl(extension, kit).newInstance();
+        hook.initialise();
+        kit.put(extension.getUniqueIdentifier(), hook);
+        return (AgentToolRegistry) hook;
+    }
+
+    public static class TestTool implements AgentTool<Arguments> {
+        final OWLEditorKit kit;
+        final UnaryOperator<String> action;
+        boolean initialized;
+        int disposed;
+        TestTool(OWLEditorKit kit, UnaryOperator<String> action) { this.kit = kit; this.action = action; }
+        public String getName() { return "test_tool"; }
+        public String getDescription() { return "Test tool"; }
+        public Class<Arguments> getInputType() { return Arguments.class; }
+        public void initialise() { assertNotNull(kit); assertNotNull(action); initialized = true; }
+        public String execute(Arguments input) { return action.apply(input.value()); }
+        public void dispose() { disposed++; }
+    }
+
+    public static class TestFactory implements AgentToolFactory<Arguments> {
+        static int constructed;
+        public TestFactory() { constructed++; }
+        public AgentTool<Arguments> createTool(OWLEditorKit kit) { return new TestTool(kit, String::trim); }
+    }
+    public static class NullFactory implements AgentToolFactory<Arguments> {
+        public AgentTool<Arguments> createTool(OWLEditorKit kit) { return null; }
+    }
+    public static class ThrowingFactory implements AgentToolFactory<Arguments> {
+        public AgentTool<Arguments> createTool(OWLEditorKit kit) throws Exception { throw new Exception("Dependency unavailable"); }
+    }
+    public static class InvalidToolFactory implements AgentToolFactory<Arguments> {
+        static TestTool instance;
+        public AgentTool<Arguments> createTool(OWLEditorKit kit) {
+            instance = new TestTool(kit, String::trim) { public String getDescription() { return " "; } };
+            return instance;
         }
-        public AgentTool<OWLClass, OWLClass> createTool(OWLEditorKit kit) {
-            return new ToolStub<>(getDefinition(), input -> input);
+    }
+    public static class ReentrantFactory implements AgentToolFactory<Arguments> {
+        static AgentToolRegistry fromFactory;
+        static AgentToolRegistry fromInitialise;
+        public AgentTool<Arguments> createTool(OWLEditorKit kit) {
+            fromFactory = AgentToolServices.getRegistry(kit);
+            return new TestTool(kit, String::trim) {
+                public void initialise() {
+                    super.initialise();
+                    fromInitialise = AgentToolServices.getRegistry(kit);
+                    assertTrue(fromInitialise.findTool(getName()).isEmpty());
+                }
+            };
+        }
+    }
+    public static class JsonUnsupportedFactory implements AgentToolFactory<UnsupportedArguments> {
+        static int initialized;
+        static int disposed;
+        public AgentTool<UnsupportedArguments> createTool(OWLEditorKit kit) {
+            return new AgentTool<>() {
+                public String getName() { return "java_only"; }
+                public String getDescription() { return "Unsupported JSON field in a valid input record"; }
+                public Class<UnsupportedArguments> getInputType() { return UnsupportedArguments.class; }
+                public String execute(UnsupportedArguments input) { throw new AssertionError("Must not execute"); }
+                public void initialise() { initialized++; }
+                public void dispose() { disposed++; }
+            };
+        }
+    }
+    public static class NotAFactory {}
+    public static class MissingConstructorFactory extends TestFactory { public MissingConstructorFactory(String ignored) {} }
+
+    @Test
+    public void loaderCachesFactoryButCreatesFreshConfiguredUninitializedTools() throws Exception {
+        TestFactory.constructed = 0;
+        var extension = TestPluginRuntime.extension("test.factory", TestFactory.class.getName());
+        var kit = editorKit();
+        try (var runtime = new TestPluginRuntime(extension)) {
+            var plugin = new AgentToolPlugin<Arguments>(extension, kit);
+            var first = (TestTool) plugin.newInstance();
+            var second = (TestTool) plugin.newInstance();
+            assertEquals("test.factory", plugin.getId());
+            assertEquals(1, TestFactory.constructed);
+            assertNotSame(first, second);
+            assertSame(kit, first.kit);
+            assertSame(kit, second.kit);
+            assertFalse(first.initialized);
+            assertFalse(second.initialized);
+            assertEquals("hello", first.execute(new Arguments(" hello ")));
+            first.dispose();
+            second.dispose();
         }
     }
 
     @Test
-    public void jsonServiceUsesTheWindowsDataFactoryForClassArguments() throws Exception {
-        var kit = editorKit();
-        var factory = mock(OWLDataFactory.class);
-        var iri = IRI.create("https://example.org/Pizza");
-        var owlClass = OWLManager.getOWLDataFactory().getOWLClass(iri);
-        when(factory.getOWLClass(iri)).thenReturn(owlClass);
-        when(kit.getOWLModelManager().getOWLDataFactory()).thenReturn(factory);
-        var extension = TestPluginRuntime.extension("test.owlClass", ClassFactory.class.getName());
-        try (var runtime = new TestPluginRuntime(extension)) {
-            var registry = AgentToolServices.getRegistry(kit);
-            try {
-                var result = AgentToolServices.getJsonTools(kit).execute("class_reference", "\"https://example.org/Pizza\"");
-                assertEquals(SUCCESS, result.status());
-                verify(factory).getOWLClass(iri);
-            } finally {
+    public void creationFailuresPreserveCauseAndDoNotPublishTools() throws Exception {
+        for (Class<?> factory : new Class<?>[] { NullFactory.class, ThrowingFactory.class }) {
+            var extension = TestPluginRuntime.extension("test.failure", factory.getName());
+            try (var runtime = new TestPluginRuntime(extension)) {
+                var plugin = new AgentToolPlugin<Arguments>(extension, editorKit());
+                assertNotNull(assertThrows(IllegalStateException.class, plugin::newInstance).getCause());
+                var registry = startRegistry(editorKit());
+                assertTrue(registry.listTools().isEmpty());
                 registry.dispose();
             }
         }
     }
 
-    public static class TestFactory implements AgentToolFactory<String, String> {
-        static final AtomicInteger factories = new AtomicInteger();
-        static final AtomicInteger tools = new AtomicInteger();
-        static final AtomicInteger disposed = new AtomicInteger();
-        static OWLEditorKit receivedKit;
-
-        public TestFactory() { factories.incrementAndGet(); }
-        public AgentToolDefinition<String, String> getDefinition() { return DEFINITION; }
-        public AgentTool<String, String> createTool(OWLEditorKit kit) {
-            receivedKit = kit;
-            tools.incrementAndGet();
-            return new AgentTool<String, String>() {
-                public AgentToolDefinition<String, String> getDefinition() { return DEFINITION; }
-                public String execute(String input) { return input; }
-                public void dispose() { disposed.incrementAndGet(); }
-            };
-        }
-    }
-
-    public static class BlankNameFactory implements AgentToolFactory<String, String> {
-        public AgentToolDefinition<String, String> getDefinition() {
-            return new AgentToolDefinition<String, String>(" ", "Invalid", String.class, String.class);
-        }
-        public AgentTool<String, String> createTool(OWLEditorKit kit) {
-            throw new AssertionError("Must not create a tool with invalid metadata");
-        }
-    }
-
     @Test
-    public void definitionComesFromFactoryBeforeToolConstruction() throws Exception {
-        TestFactory.factories.set(0);
-        TestFactory.tools.set(0);
-        var extension = TestPluginRuntime.extension("test.mapping", TestFactory.class.getName());
-        var kit = editorKit();
+    public void invalidFactoryProductIsDisposedWithoutInitialization() throws Exception {
+        var extension = TestPluginRuntime.extension("test.metadata", InvalidToolFactory.class.getName());
         try (var runtime = new TestPluginRuntime(extension)) {
-            var plugin = new AgentToolPluginImpl<String, String>(extension, kit);
-            assertEquals("test.mapping", plugin.getId());
-            assertEquals(DEFINITION, plugin.getDefinition());
-            assertEquals(1, TestFactory.factories.get());
-            assertEquals(0, TestFactory.tools.get());
-            assertEquals(DEFINITION, plugin.getDefinition());
-            AgentTool<String, String> tool = plugin.newInstance();
-            assertEquals(1, TestFactory.factories.get());
-            assertEquals(1, TestFactory.tools.get());
-            assertSame(kit, TestFactory.receivedKit);
-            assertEquals("hello", tool.execute("hello"));
-            tool.dispose();
+            var registry = startRegistry(editorKit());
+            assertTrue(registry.listTools().isEmpty());
+            assertFalse(InvalidToolFactory.instance.initialized);
+            assertEquals(1, InvalidToolFactory.instance.disposed);
+            registry.dispose();
+            assertEquals(1, InvalidToolFactory.instance.disposed);
         }
     }
 
     @Test
-    public void editorKitAndHookShareOneRegistryAndDisposeItsTools() throws Exception {
-        TestFactory.tools.set(0);
-        TestFactory.disposed.set(0);
-        var extension = TestPluginRuntime.extension("test.lifecycle", TestFactory.class.getName());
-        // Stands in for the model manager's object map, to which the real OWLEditorKit forwards put/get.
-        Map<Object, Disposable> objects = new HashMap<>();
-        OWLEditorKit kit = editorKit();
-        when(kit.get(any())).thenAnswer(call -> objects.get(call.getArgument(0)));
-        doAnswer(call -> {
-            objects.put(call.getArgument(0), call.getArgument(1));
-            return null;
-        }).when(kit).put(any(), any());
-        doAnswer(call -> {
-            for (Disposable object : objects.values()) {
-                object.dispose();
+    public void rejectsWrongFactoryTypesBlankClassesAndMissingConstructors() throws Exception {
+        for (String name : new String[] { NotAFactory.class.getName(), " ", MissingConstructorFactory.class.getName() }) {
+            var extension = TestPluginRuntime.extension("test.invalid", name);
+            try (var runtime = new TestPluginRuntime(extension)) {
+                var plugin = new AgentToolPlugin<Arguments>(extension, editorKit());
+                assertThrows(Exception.class, plugin::newInstance);
             }
-            objects.clear();
-            return null;
-        }).when(kit).dispose();
-
-        try (var runtime = new TestPluginRuntime(extension)) {
-            var jsonTools = AgentToolServices.getJsonTools(kit);
-            AgentToolRegistry registry = AgentToolServices.getRegistry(kit);
-            assertEquals(1, objects.size());
-            assertTrue(objects.containsValue(jsonTools));
-            assertSame(jsonTools, AgentToolServices.getJsonTools(kit));
-            assertEquals(1, TestFactory.tools.get());
-            var hookExtension = TestPluginRuntime.extension("test.hook", AgentToolRegistryInitializer.class.getName());
-            var hook = new EditorKitHookPluginImpl(hookExtension, kit).newInstance();
-            hook.initialise();
-            assertSame(registry, AgentToolServices.getRegistry(kit));
-            assertEquals(1, TestFactory.tools.get());
-            hook.dispose();
-            assertEquals(0, TestFactory.disposed.get());
-            kit.dispose();
-            assertEquals(1, TestFactory.disposed.get());
-            assertEquals(REGISTRY_CLOSED, registry.execute("test_tool", "input").status());
-            registry.dispose();
-            assertEquals(1, TestFactory.disposed.get());
         }
     }
 
     @Test
-    public void malformedDeclarationsAreSkippedAndLogTheirSources() throws Exception {
-        var blankName = TestPluginRuntime.extension("test.blankName", BlankNameFactory.class.getName());
-        var blankClass = TestPluginRuntime.extension("test.blankClass", " ");
-        var valid = TestPluginRuntime.extension("test.valid", TestFactory.class.getName());
-        Logger logger = (Logger) LoggerFactory.getLogger(AgentToolRegistry.class);
-        ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        appender.start();
-        logger.addAppender(appender);
-        try (var runtime = new TestPluginRuntime(blankName, blankClass, valid)) {
-            var registry = AgentToolServices.getRegistry(editorKit());
-            assertEquals(java.util.List.of(DEFINITION), registry.listTools());
-            assertTrue(appender.list.stream().map(ILoggingEvent::getFormattedMessage)
-                    .anyMatch(message -> message.contains("test.blankName")));
-            assertTrue(appender.list.stream().map(ILoggingEvent::getFormattedMessage)
-                    .anyMatch(message -> message.contains("test.blankClass")));
+    public void hooksEagerlyLoadIndependentWindowToolsAndOwnTheirDisposal() throws Exception {
+        var extension = TestPluginRuntime.extension("test.lifecycle", TestFactory.class.getName());
+        var firstKit = editorKit();
+        var secondKit = editorKit();
+        try (var runtime = new TestPluginRuntime(extension)) {
+            var first = startRegistry(firstKit);
+            var second = startRegistry(secondKit);
+            assertSame(first, AgentToolServices.getRegistry(firstKit));
+            assertSame(second, AgentToolServices.getRegistry(secondKit));
+            var firstTool = (TestTool) first.findTool("test_tool").orElseThrow();
+            var secondTool = (TestTool) second.findTool("test_tool").orElseThrow();
+            assertNotSame(firstTool, secondTool);
+            assertSame(firstKit, firstTool.kit);
+            assertSame(secondKit, secondTool.kit);
+            assertTrue(firstTool.initialized);
+            assertTrue(secondTool.initialized);
+            verify(firstKit, times(2)).put(eq(AgentToolRegistry.ID), same(first));
+            firstKit.dispose();
+            assertEquals(1, firstTool.disposed);
+            assertEquals(0, secondTool.disposed);
+            secondKit.dispose();
+            first.dispose();
+            second.dispose();
+            assertEquals(1, firstTool.disposed);
+            assertEquals(1, secondTool.disposed);
+        }
+    }
+
+    @Test
+    public void gettersNeverCreateTheRegistryBeforeStartupOrAfterClose() throws Exception {
+        TestFactory.constructed = 0;
+        var kit = editorKit();
+        var extension = TestPluginRuntime.extension("test.eager", TestFactory.class.getName());
+        try (var runtime = new TestPluginRuntime(extension)) {
+            assertThrows(IllegalStateException.class, () -> AgentToolServices.getRegistry(kit));
+            verify(kit, never()).put(any(), any());
+            assertEquals(0, TestFactory.constructed);
+            var registry = startRegistry(kit);
+            var tool = (TestTool) registry.findTool("test_tool").orElseThrow();
+            registry.initialise();
+            assertEquals(1, TestFactory.constructed);
+            assertSame(tool, registry.findTool("test_tool").orElseThrow());
             registry.dispose();
-        } finally {
-            logger.detachAppender(appender);
-            appender.stop();
+            assertThrows(IllegalStateException.class, () -> AgentToolServices.getRegistry(kit));
+            kit.dispose();
+            assertEquals(1, tool.disposed);
+        }
+    }
+
+    @Test
+    public void toolStartupCallbacksFindTheSamePublishedRegistry() throws Exception {
+        var kit = editorKit();
+        var extension = TestPluginRuntime.extension("test.reentrant", ReentrantFactory.class.getName());
+        try (var runtime = new TestPluginRuntime(extension)) {
+            var registry = startRegistry(kit);
+            assertSame(registry, ReentrantFactory.fromFactory);
+            assertSame(registry, ReentrantFactory.fromInitialise);
+            assertEquals(1, registry.listTools().size());
+            kit.dispose();
+        }
+    }
+
+    @Test
+    public void hookLoadsRecordInputsWithoutCheckingNestedJsonCompatibility() throws Exception {
+        JsonUnsupportedFactory.initialized = 0;
+        JsonUnsupportedFactory.disposed = 0;
+        var kit = editorKit();
+        var extension = TestPluginRuntime.extension("test.schema", JsonUnsupportedFactory.class.getName());
+        try (var runtime = new TestPluginRuntime(extension)) {
+            var registry = startRegistry(kit);
+            assertEquals(1, JsonUnsupportedFactory.initialized);
+            assertEquals(0, JsonUnsupportedFactory.disposed);
+            assertThrows(IllegalArgumentException.class, () -> new AgentToolInputContractFactory(ToolJsonConfiguration.createJsonMapper()).forType(UnsupportedArguments.class));
+            assertTrue(registry.findTool("java_only").isPresent());
+            kit.dispose();
+            assertEquals(1, JsonUnsupportedFactory.disposed);
+        }
+    }
+
+    @Test
+    public void secondHookCannotReplaceTheInstalledRegistry() throws Exception {
+        var kit = editorKit();
+        var extension = TestPluginRuntime.extension("test.identity", TestFactory.class.getName());
+        try (var runtime = new TestPluginRuntime(extension)) {
+            var registry = startRegistry(kit);
+            var duplicate = (AgentToolRegistry) new EditorKitHookPluginImpl(
+                    TestPluginRuntime.extension(AgentToolRegistry.ID, AgentToolRegistry.class.getName()), kit).newInstance();
+            assertThrows(IllegalStateException.class, duplicate::initialise);
+            assertSame(registry, AgentToolServices.getRegistry(kit));
+            var tool = (TestTool) registry.findTool("test_tool").orElseThrow();
+            duplicate.dispose();
+            assertEquals(0, tool.disposed);
+            kit.dispose();
+            assertEquals(1, tool.disposed);
+        }
+    }
+
+    @Test
+    public void frameworkStartupInstallsOneRegistryUnderItsActualHookId() throws Exception {
+        var kit = editorKit();
+        var tool = TestPluginRuntime.extension("test.framework", TestFactory.class.getName());
+        var hook = TestPluginRuntime.extension(AgentToolRegistry.ID, AgentToolRegistry.class.getName(), "OWLEditorKit");
+        try (var runtime = new TestPluginRuntime(new IExtension[]{tool}, new IExtension[]{hook})) {
+            Initializers.loadEditorKitHooks(kit);
+            var registry = AgentToolServices.getRegistry(kit);
+            var instance = (TestTool) registry.findTool("test_tool").orElseThrow();
+            assertTrue(instance.initialized);
+            assertSame(registry, kit.get(hook.getUniqueIdentifier()));
+            verify(kit, times(2)).put(eq(AgentToolRegistry.ID), same(registry));
+            verify(kit, times(2)).put(any(), any());
+            kit.dispose();
+            assertEquals(1, instance.disposed);
+        }
+    }
+
+    @Test
+    public void failedHookSetupDoesNotExposeOrRecreateARegistry() throws Exception {
+        var kit = editorKit();
+        doThrow(new IllegalStateException("Cannot publish registry")).when(kit).put(eq(AgentToolRegistry.ID), any());
+        var extension = TestPluginRuntime.extension(AgentToolRegistry.ID, AgentToolRegistry.class.getName());
+        try (var runtime = new TestPluginRuntime()) {
+            var registry = (AgentToolRegistry) new EditorKitHookPluginImpl(extension, kit).newInstance();
+            assertThrows(IllegalStateException.class, registry::initialise);
+            assertThrows(IllegalStateException.class, registry::initialise);
+            assertThrows(IllegalStateException.class, () -> AgentToolServices.getRegistry(kit));
+            verify(kit).put(eq(AgentToolRegistry.ID), same(registry));
+        }
+    }
+
+    @Test
+    public void noArgumentHookCannotRegisterBeforeContextSetup() {
+        var registry = new AgentToolRegistry();
+        assertThrows(NullPointerException.class, registry::initialise);
+        assertThrows(IllegalStateException.class, () -> registry.register(null));
+        registry.dispose();
+    }
+
+    @Test
+    public void malformedContributionDoesNotPreventLoadingValidTool() throws Exception {
+        var invalid = TestPluginRuntime.extension("test.invalid", NotAFactory.class.getName());
+        var valid = TestPluginRuntime.extension("test.valid", TestFactory.class.getName());
+        try (var runtime = new TestPluginRuntime(invalid, valid)) {
+            var registry = startRegistry(editorKit());
+            assertEquals(1, registry.listTools().size());
+            assertEquals("test_tool", registry.listTools().getFirst());
+            registry.dispose();
         }
     }
 }

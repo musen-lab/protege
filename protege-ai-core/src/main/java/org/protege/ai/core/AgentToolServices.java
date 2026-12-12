@@ -1,44 +1,28 @@
 package org.protege.ai.core;
 
-import org.protege.ai.api.JsonToolService;
-import org.protege.ai.core.plugin.AgentToolPluginLoader;
 import org.protege.editor.owl.OWLEditorKit;
 
-import java.util.Comparator;
-import java.util.List;
 import java.util.Objects;
 
-/** Desktop wiring for the registry and JSON service belonging to one ontology window. */
+/** Retrieves the registry installed eagerly by the ontology window's registry hook. */
 public final class AgentToolServices {
-    private static final String KEY = "org.protege.ai.core.AgentToolServices";
-    private static final Object CREATION_LOCK = new Object();
 
     private AgentToolServices() {}
 
-    /** Call on Swing's thread, normally from a hook's initialise(), and retain the reference. */
+    /**
+     * Retrieves the existing registry on Swing's thread, after its hook has started.
+     * Never creates a registry. Hook ordering is unspecified; an earlier hook must
+     * defer access until the registry is installed. Tool startup callbacks can retrieve
+     * the same registry while its catalog is still being populated.
+     */
     public static AgentToolRegistry getRegistry(OWLEditorKit editorKit) {
-        return getServices(editorKit).registry();
-    }
-
-    /** Call on Swing's thread, normally from a hook's initialise(), and retain the reference. */
-    public static JsonToolService getJsonTools(OWLEditorKit editorKit) {
-        return getServices(editorKit);
-    }
-
-    private static AgentToolJsonService getServices(OWLEditorKit editorKit) {
         Objects.requireNonNull(editorKit);
-        // The editor kit forwards put/get to the model manager's unsynchronized map, used on Swing's thread.
-        synchronized (CREATION_LOCK) {
-            var existing = editorKit.get(KEY);
-            if (existing instanceof AgentToolJsonService services) {
-                return services;
-            }
-            var services = new AgentToolJsonService(List.of(), editorKit.getOWLModelManager().getOWLDataFactory());
-            editorKit.put(KEY, services);
-            new AgentToolPluginLoader(editorKit).getPlugins().stream()
-                    .sorted(Comparator.comparing(plugin -> plugin.getId()))
-                    .forEach(services.registry()::register);
-            return services;
+        var existing = editorKit.get(AgentToolRegistry.ID);
+        if (!(existing instanceof AgentToolRegistry registry)) {
+            throw new IllegalStateException("The agent tool registry is not initialized for this window; "
+                    + "access it after the registry hook has started");
         }
+        registry.requireAvailable();
+        return registry;
     }
 }

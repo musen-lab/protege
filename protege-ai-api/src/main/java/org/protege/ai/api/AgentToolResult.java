@@ -1,39 +1,30 @@
 package org.protege.ai.api;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 import java.util.Objects;
 
-/** An invocation's successful value and JSON, or its failure status and message. */
-public sealed interface AgentToolResult permits AgentToolResult.Success, ToolFailure {
+/** A domain-neutral tool outcome. Serialization is separate from execution. */
+public sealed interface AgentToolResult permits AgentToolResult.Success, AgentToolResult.Failed {
 
-    ToolStatus status();
+    String status();
 
-    /** Serialized JSON on success, or an error message on failure. */
-    String content();
+    String message();
 
-    default boolean isSuccess() {
-        return status() == ToolStatus.SUCCESS;
+    record Success(String message) implements AgentToolResult {
+        @Override
+        public String status() {
+            return "SUCCESS";
+        }
     }
 
-    /**
-     * Retains the original result reference and its JSON snapshot, validated by the JSON service.
-     * Producers must not mutate the result after returning it, including during disposal.
-     * Consumers must treat it and its nested values as read-only, copying before making changes.
-     * No defensive copy or deep immutability enforcement is performed.
-     */
-    record Success<R>(R value, String json) implements AgentToolResult {
-        public Success {
-            Objects.requireNonNull(value, "Tool result must not be null");
-            Objects.requireNonNull(json, "Result JSON must not be null");
-        }
+    record Failed(String status, String message) implements AgentToolResult {}
 
-        @Override
-        public ToolStatus status() {
-            return ToolStatus.SUCCESS;
-        }
+    static AgentToolResult success(String message) {
+        return new Success(message);
+    }
 
-        @Override
-        public String content() {
-            return json;
-        }
+    static AgentToolResult failed(String status, String message) {
+        return new Failed(status, message);
     }
 }
