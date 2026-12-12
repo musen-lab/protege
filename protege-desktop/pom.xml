@@ -36,6 +36,11 @@
             <artifactId>protege-ai-tools</artifactId>
             <version>${project.parent.version}</version>
         </dependency>
+        <dependency>
+            <groupId>edu.stanford.protege</groupId>
+            <artifactId>protege-ai-chat</artifactId>
+            <version>${project.parent.version}</version>
+        </dependency>
 
 		<dependency>
 			<groupId>edu.stanford.protege</groupId>

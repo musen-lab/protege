@@ -11,7 +11,11 @@
         <dependency><groupId>edu.stanford.protege</groupId><artifactId>protege-ai-api</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>edu.stanford.protege</groupId><artifactId>protege-ai-core</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>dev.langchain4j</groupId><artifactId>langchain4j</artifactId><version>${langchain4j.version}</version></dependency>
+        <dependency><groupId>dev.langchain4j</groupId><artifactId>langchain4j-open-ai</artifactId><version>${langchain4j.version}</version></dependency>
+        <dependency><groupId>dev.langchain4j</groupId><artifactId>langchain4j-http-client-jdk</artifactId><version>${langchain4j.version}</version></dependency>
         <dependency><groupId>edu.stanford.protege</groupId><artifactId>protege-ai-tools</artifactId><version>${project.version}</version><scope>test</scope></dependency>
+        <!-- OWLModelManager exposes XMLCatalog, which editor-owl embeds only at package time. -->
+        <dependency><groupId>edu.stanford.protege</groupId><artifactId>org.protege.xmlcatalog</artifactId><scope>test</scope></dependency>
         <dependency><groupId>junit</groupId><artifactId>junit</artifactId><scope>test</scope></dependency>
         <dependency><groupId>org.mockito</groupId><artifactId>mockito-core</artifactId><scope>test</scope></dependency>
     </dependencies>
@@ -20,7 +24,8 @@
         <configuration><instructions>
             <Bundle-SymbolicName>org.protege.ai.chat;singleton:=true</Bundle-SymbolicName>
             <Export-Package>!**</Export-Package>
-            <Embed-Dependency>*;groupId=dev.langchain4j|org.apache.opennlp|io.smallrye.reactive|org.jspecify;inline=!*module-info.class</Embed-Dependency>
+            <Embed-Transitive>true</Embed-Transitive>
+            <Embed-Dependency>*;scope=compile|runtime;groupId=dev.langchain4j|org.apache.opennlp|io.smallrye.reactive|org.jspecify|com.knuddels;inline=!*module-info.class</Embed-Dependency>
             <Import-Package>org.eclipse.core.runtime;registry="split",*</Import-Package>
         </instructions></configuration>
     </plugin></plugins></build>

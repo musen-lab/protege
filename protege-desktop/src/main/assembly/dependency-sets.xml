@@ -17,6 +17,7 @@
                 <include>edu.stanford.protege:protege-ai-api:jar</include>
                 <include>edu.stanford.protege:protege-ai-core:jar</include>
                 <include>edu.stanford.protege:protege-ai-tools:jar</include>
+                <include>edu.stanford.protege:protege-ai-chat:jar</include>
                 <include>ch.qos.logback:logback-core:jar</include>
                 <include>ch.qos.logback:logback-classic:jar</include>
                 <include>com.google.code.findbugs:jsr305:jar</include>

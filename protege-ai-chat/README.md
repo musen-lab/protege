@@ -1,0 +1,66 @@
+# Ontology AI chat
+
+Enable **Window → Tabs → Ontology AI chat** in an OWL ontology window. Configure
+**Preferences → Ontology AI chat** (also available from the tab's Connection
+preferences button), then send a message. For example: “Find heart”, followed by
+“List the direct parents of https://example.org/Heart”. The assistant can search
+entities and list directly asserted named parent/child classes through the existing
+window's registered tools. Shared labels are not unique identifiers; use a full IRI
+to disambiguate. This is not a reasoner or a general ontology-editing interface.
+
+## Connection preferences
+
+- **API base URL:** explicit HTTP(S) OpenAI-compatible API root, for example
+  `http://localhost:1234/v1`. Include `/v1` if the server requires it. The client
+  appends `chat/completions`; do not enter the complete completion URL. No default
+  remote server is selected. Prefer HTTPS for non-loopback servers.
+- **Model identifier:** the server's exact model ID. It must support chat
+  completions and function/tool calling with JSON object parameter schemas.
+- **API key:** optional and masked. A blank key sends no Authorization header,
+  suitable for unauthenticated local servers. Setting/changing/clearing the key
+  takes effect only on Apply/OK. It is **session-only**, shared across chat tabs,
+  and must be re-entered after restarting Protégé. It is never written to Java
+  Preferences or files. Do not put credentials in the URL or model identifier.
+- **Request timeout:** 1–120 seconds per HTTP request, with no automatic retries.
+  The UI additionally bounds each Send, including tool calls, to 90 seconds.
+- **Temperature:** optional 0–2 override. Leave disabled for provider defaults or
+  models that reject this option. No speculative provider controls are sent.
+
+Non-secret options use Protégé's application PreferencesManager set
+`org.protege.ai.chat` / `connection`. Cancel discards the panel's draft, including
+key edits. Invalid settings leave the previous configuration intact and show a
+safe error; the host Preferences dialog may close, so reopen it to correct them.
+Opening, validating or applying preferences makes no network request.
+
+Apply/OK cancels requests and clears conversations in all open chat tabs; their
+next Send creates a new client/session from one validated immutable configuration.
+Provider/model settings are never switched within a conversation. Conversations
+are separate for each tab/window; only connection settings and the session key are
+application-wide. Reset clears the current conversation. Active ontology changes,
+reload/load and ontology changes reported by the window model manager also cancel
+work and clear context. Disposing the tab detaches listeners and closes only its
+own session/client/workers, not the registry or ontology model.
+
+## Data and supported protocol
+
+**Send transmits your conversation and tool results to the configured endpoint.**
+Results may contain ontology IRIs, labels and entity types, including imports.
+Choose a trusted endpoint and respect your ontology's data policy. There is no
+background inference request, automatic ontology upload, new telemetry, or Langfuse
+service dependency. Request/response logging is disabled, credentials are omitted
+from configuration diagnostics, and transport failures display a generic error.
+
+This uses non-streaming OpenAI-compatible **Chat Completions** with LangChain4j
+1.25.0 AI Services and ToolExecutor, not the Responses API, Azure-specific routing,
+or provider-specific authentication. Compatibility depends on the configured
+server/model's tool-calling and JSON Schema support. A deterministic fake model
+and loopback HTTP server verify wiring, not any particular real model's accuracy.
+The agent has a 40-message memory and an eight-tool-round-trip limit.
+
+Tool work and model calls run off Swing's event thread. Invalidation guards prevent
+late replies and further tool calls from an old context; cancellation cannot undo
+data already sent. Ontology edits are not an atomic snapshot with a background
+read: an edit can race a query, and invalidated/error responses should be retried
+in the new conversation. Results remain asserted ontology facts, not inferred
+hierarchy. Full desktop packaging and static bundle checks are separate from a
+live OSGi/UI startup test.
