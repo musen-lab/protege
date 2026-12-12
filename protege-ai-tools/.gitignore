@@ -1,0 +1,2 @@
+# This source descriptor is intentional, unlike generated IDE plugin.xml files.
+!src/main/resources/plugin.xml

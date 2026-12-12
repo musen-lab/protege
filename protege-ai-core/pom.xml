@@ -92,7 +92,12 @@
                             *;groupId=com.github.victools|com.fasterxml|com.networknt|com.ethlo.time|org.glassfish;inline=!*module-info.class
                         </Embed-Dependency>
                         <Export-Package>org.protege.ai.core.*</Export-Package>
-                        <_exportcontents>com.fasterxml.jackson.annotation</_exportcontents>
+                        <!-- Public mapper/codec/schema APIs must share these embedded Jackson classes with tool bundles. -->
+                        <_exportcontents>
+                            com.fasterxml.jackson.annotation,
+                            com.fasterxml.jackson.core.*,
+                            com.fasterxml.jackson.databind.*
+                        </_exportcontents>
                         <!-- The validator uses Java regex; its alternative regex engines are optional. -->
                         <Import-Package>
                             org.eclipse.core.runtime;registry="split",
