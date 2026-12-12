@@ -25,7 +25,7 @@ import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 
 /** One bounded-memory conversation; owns no registry/model/editor resources. */
-public final class OntologyChatSession implements AutoCloseable {
+public final class OntologyChatSession implements ChatConversation {
     public interface Assistant {
         String chat(String message);
     }
