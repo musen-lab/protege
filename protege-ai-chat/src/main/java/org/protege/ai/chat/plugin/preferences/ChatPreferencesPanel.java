@@ -1,18 +1,24 @@
 package org.protege.ai.chat.plugin.preferences;
 
+import com.google.common.html.HtmlEscapers;
 import org.protege.editor.core.ui.preferences.PreferencesPanel;
 
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import java.awt.BorderLayout;
-import java.awt.GridLayout;
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.FlowLayout;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
 import java.util.Arrays;
 import java.util.function.Consumer;
 
 /** Native Preferences plugin. Edits remain a draft until the host calls applyChanges(). */
 public final class ChatPreferencesPanel extends PreferencesPanel {
-    public static final String LABEL = "Ontology AI chat";
+    public static final String LABEL = "AI model settings";
     private final ChatSettings settings;
     private final Consumer<String> errors;
     private final JTextField endpoint = new JTextField(40);
@@ -33,21 +39,33 @@ public final class ChatPreferencesPanel extends PreferencesPanel {
     @Override public void initialise() {
         requireEdt();
         setLayout(new BorderLayout(8, 8));
-        var fields = new JPanel(new GridLayout(0, 2, 8, 8));
-        addField(fields, "API URL (base or full chat/completions)", endpoint);
-        addField(fields, "Model identifier", model);
-        addField(fields, "API key (session only; blank clears)", key);
-        addField(fields, "Request timeout (seconds)", timeout);
-        fields.add(useTemperature); fields.add(temperature);
+        var fields = new JPanel(new GridBagLayout());
+        fields.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        addField(fields, 0, "Model API endpoint", endpoint,
+                "Full HTTP(S) URL for the model API. Accepts a base URL or a complete chat-completions URL. Example: https://api.openai.com/v1 or https://[CUSTOM_BASE].");
+        addField(fields, 1, "Model", model,
+                "Identifier of the model to use. Must be supported by your API endpoint. Example: gpt-6-luna.");
+        addField(fields, 2, "API key", key,
+                "Credential used to authenticate with the API. Optional for servers that do not require authentication.");
+        addField(fields, 3, "Timeout", timeout,
+                "Maximum time to wait for a model API request, in seconds.");
+        var temperatureControls = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0)) {
+            @Override public int getBaseline(int width, int height) {
+                var size = useTemperature.getPreferredSize();
+                int baseline = useTemperature.getBaseline(size.width, size.height);
+                return baseline < 0 ? -1 : (height - size.height) / 2 + baseline;
+            }
+        };
+        temperatureControls.setOpaque(false);
+        temperatureControls.setFocusable(false);
+        temperatureControls.add(useTemperature);
+        temperatureControls.add(Box.createHorizontalStrut(8));
+        temperatureControls.add(temperature);
+        String temperatureHelp = "Controls response randomness. Lower values favor more predictable responses; higher values allow more variation. Supported values depend on the model.";
+        addField(fields, 4, "Temperature", temperatureControls, temperatureHelp).setLabelFor(temperature);
+        temperature.getAccessibleContext().setAccessibleDescription(temperatureHelp);
+        useTemperature.getAccessibleContext().setAccessibleDescription("Select to override the provider default; leave unchecked to use the model default.");
         add(fields, BorderLayout.NORTH);
-        var notice = new JTextArea("Enter an API base URL (include /v1 if required) or the full /chat/completions URL. "
-                + "Custom proxy prefixes are retained; full URLs are saved as the equivalent base URL.\n\n"
-                + "Non-secret settings persist. The masked optional key is kept only until Protégé exits. "
-                + "Apply changes or clears that session key; Cancel leaves it unchanged.\n\n"
-                + "Send transmits conversation messages and registry tool results (ontology identifiers/labels) to the configured endpoint. "
-                + "Opening or applying Preferences makes no network request.");
-        notice.setEditable(false); notice.setLineWrap(true); notice.setWrapStyleWord(true); notice.setOpaque(false);
-        add(notice, BorderLayout.CENTER);
         var value = settings.values();
         endpoint.setText(value.endpoint()); model.setText(value.model()); timeout.setValue(value.timeoutSeconds());
         useTemperature.setSelected(value.temperature() != null);
@@ -66,8 +84,30 @@ public final class ChatPreferencesPanel extends PreferencesPanel {
         dirty = false;
     }
 
-    private static void addField(JPanel panel, String text, JComponent field) {
-        var label = new JLabel(text); label.setLabelFor(field); panel.add(label); panel.add(field);
+    private static JLabel addField(JPanel panel, int row, String text, JComponent field, String example) {
+        // Follow Creator property preferences: trailing bold label, baseline-aligned control, then right-column help.
+        int gap = row == 0 ? 0 : 12;
+        var label = new JLabel(text);
+        label.setFont(label.getFont().deriveFont(Font.BOLD));
+        label.setHorizontalAlignment(SwingConstants.TRAILING);
+        label.setFocusable(false);
+        label.setLabelFor(field);
+        panel.add(label, new GridBagConstraints(0, row * 2, 1, 1, 0, 0,
+                GridBagConstraints.BASELINE_TRAILING, GridBagConstraints.NONE, new Insets(gap, 0, 0, 10), 0, 0));
+        panel.add(field, new GridBagConstraints(1, row * 2, 1, 1, 1, 0,
+                GridBagConstraints.BASELINE_LEADING, field instanceof JTextField ? GridBagConstraints.HORIZONTAL : GridBagConstraints.NONE,
+                new Insets(gap, 0, 0, 0), 0, 0));
+        var help = new JLabel("<html><body style='width:350'>"
+                + HtmlEscapers.htmlEscaper().escape(example) + "</body></html>");
+        help.setFont(help.getFont().deriveFont(Font.PLAIN, 10f));
+        help.setForeground(Color.GRAY);
+        help.setFocusable(false);
+        help.setBorder(BorderFactory.createEmptyBorder(3, 20, 7, 0));
+        help.getAccessibleContext().setAccessibleName(example);
+        field.getAccessibleContext().setAccessibleDescription(example);
+        panel.add(help, new GridBagConstraints(1, row * 2 + 1, 1, 1, 1, 0,
+                GridBagConstraints.LINE_START, GridBagConstraints.HORIZONTAL, new Insets(0, 0, 0, 0), 0, 0));
+        return label;
     }
 
     @Override public void applyChanges() {

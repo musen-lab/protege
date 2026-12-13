@@ -1,7 +1,7 @@
 # Ontology AI chat
 
 Enable **Window → Tabs → Ontology AI chat** in an OWL ontology window. Configure
-**Preferences → Ontology AI chat** (also available from the tab's Connection
+**Preferences → AI model settings** (also available from the tab's Connection
 preferences button), then send a message. For example: “Find heart”, followed by
 “List the direct parents of https://example.org/Heart”. The assistant can search
 entities and list directly asserted named parent/child classes through the existing

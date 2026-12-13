@@ -8,7 +8,7 @@
         <editorKitId value="OWLEditorKit"/>
     </extension>
     <extension id="ChatPreferences" point="org.protege.editor.core.application.preferencespanel">
-        <label value="Ontology AI chat"/>
+        <label value="AI model settings"/>
         <class value="org.protege.ai.chat.plugin.preferences.ChatPreferencesPanel"/>
     </extension>
 </plugin>

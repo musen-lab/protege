@@ -152,12 +152,14 @@ public class OntologyChatTabTest {
                 var element = (org.w3c.dom.Element) extensions.item(i);
                 var implementation = Class.forName(((org.w3c.dom.Element) element.getElementsByTagName("class").item(0)).getAttribute("value"));
                 assertNotNull(implementation.getConstructor());
-                assertEquals(ChatPreferencesPanel.LABEL, ((org.w3c.dom.Element) element.getElementsByTagName("label").item(0)).getAttribute("value"));
+                String label = ((org.w3c.dom.Element) element.getElementsByTagName("label").item(0)).getAttribute("value");
                 if (element.getAttribute("point").endsWith("WorkspaceTab")) {
+                    assertEquals("Ontology AI chat", label);
                     assertTrue(OWLWorkspaceTab.class.isAssignableFrom(implementation));
                     assertEquals("OWLEditorKit", ((org.w3c.dom.Element) element.getElementsByTagName("editorKitId").item(0)).getAttribute("value"));
                 } else {
                     assertEquals("org.protege.editor.core.application.preferencespanel", element.getAttribute("point"));
+                    assertEquals(ChatPreferencesPanel.LABEL, label);
                     assertTrue(PreferencesPanel.class.isAssignableFrom(implementation));
                 }
             }
