@@ -18,6 +18,8 @@
 	<properties>
 		<conf.extra.args>-XX:CompileCommand=exclude,javax/swing/text/GlyphView,getBreakSpot</conf.extra.args>
 		<osx.bundle.name>Protégé.app</osx.bundle.name>
+        <osgi.test.assembly>${project.build.directory}/protege-${project.version}-platform-independent/Protege-${project.version}</osgi.test.assembly>
+        <osgi.test.storage>${project.build.directory}/osgi-resolution</osgi.test.storage>
 	</properties>
 
 	<dependencies>
@@ -98,10 +100,31 @@
 			<scope>runtime</scope>
 		</dependency>
 
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
 	</dependencies>
 	
 	<build>
 		<plugins>
+            <!-- Resolve packaged consumers after assembly, without starting application bundles. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <configuration>
+                    <systemPropertyVariables>
+                        <protege.test.assembly>${osgi.test.assembly}</protege.test.assembly>
+                        <protege.test.storage>${osgi.test.storage}</protege.test.storage>
+                    </systemPropertyVariables>
+                </configuration>
+                <executions>
+                    <execution>
+                        <goals><goal>integration-test</goal><goal>verify</goal></goals>
+                    </execution>
+                </executions>
+            </plugin>
 
 			<plugin>
 				<artifactId>maven-assembly-plugin</artifactId>
