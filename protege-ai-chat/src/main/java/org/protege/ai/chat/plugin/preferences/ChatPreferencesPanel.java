@@ -34,13 +34,15 @@ public final class ChatPreferencesPanel extends PreferencesPanel {
         requireEdt();
         setLayout(new BorderLayout(8, 8));
         var fields = new JPanel(new GridLayout(0, 2, 8, 8));
-        addField(fields, "API base URL (include /v1 when required)", endpoint);
+        addField(fields, "API URL (base or full chat/completions)", endpoint);
         addField(fields, "Model identifier", model);
         addField(fields, "API key (session only; blank clears)", key);
         addField(fields, "Request timeout (seconds)", timeout);
         fields.add(useTemperature); fields.add(temperature);
         add(fields, BorderLayout.NORTH);
-        var notice = new JTextArea("Non-secret settings persist. The masked optional key is kept only until Protégé exits. "
+        var notice = new JTextArea("Enter an API base URL (include /v1 if required) or the full /chat/completions URL. "
+                + "Custom proxy prefixes are retained; full URLs are saved as the equivalent base URL.\n\n"
+                + "Non-secret settings persist. The masked optional key is kept only until Protégé exits. "
                 + "Apply changes or clears that session key; Cancel leaves it unchanged.\n\n"
                 + "Send transmits conversation messages and registry tool results (ontology identifiers/labels) to the configured endpoint. "
                 + "Opening or applying Preferences makes no network request.");
@@ -82,7 +84,7 @@ public final class ChatPreferencesPanel extends PreferencesPanel {
         } catch (java.text.ParseException e) {
             errors.accept("Enter valid numeric connection options within the displayed ranges.");
         } catch (IllegalArgumentException e) {
-            errors.accept("Enter a valid HTTP(S) API base URL, model, timeout (1–120 seconds), optional temperature (0–2), and single-line key.");
+            errors.accept("Enter a valid HTTP(S) API URL (base or full chat/completions), model, timeout (1–120 seconds), optional temperature (0–2), and single-line key.");
         } catch (RuntimeException e) {
             errors.accept("Connection settings could not be saved.");
         } finally { Arrays.fill(secret, '\0'); }

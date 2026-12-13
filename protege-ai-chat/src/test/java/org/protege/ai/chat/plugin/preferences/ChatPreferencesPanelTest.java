@@ -41,7 +41,7 @@ public class ChatPreferencesPanelTest {
     }
 
     private static void edit(ChatPreferencesPanel panel) {
-        field(panel, "API base URL (include /v1 when required)").setText("http://localhost:9999/v1");
+        field(panel, "API URL (base or full chat/completions)").setText("http://localhost:9999/v1");
         field(panel, "Model identifier").setText("local-model");
     }
 
@@ -106,7 +106,7 @@ public class ChatPreferencesPanelTest {
             var errors = new ArrayList<String>();
             var panel = new ChatPreferencesPanel(store.settings, errors::add);
             panel.initialise();
-            field(panel, "API base URL (include /v1 when required)").setText("https://user:private@localhost/v1");
+            field(panel, "API URL (base or full chat/completions)").setText("https://user:private@localhost/v1");
             components(panel, JPasswordField.class).getFirst().setText("replacement");
             panel.applyChanges();
             assertEquals(before, store.persisted);
@@ -114,13 +114,43 @@ public class ChatPreferencesPanelTest {
             assertTrue(TEST_KEY.equals(store.settings.snapshot().apiKey()));
             assertEquals(1, errors.size());
             assertFalse(errors.getFirst().contains("private"));
-            field(panel, "API base URL (include /v1 when required)").setText("http://localhost/v1");
+            field(panel, "API URL (base or full chat/completions)").setText("http://localhost/v1");
             var spinner = components(panel, JSpinner.class).getFirst();
             ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField().setText("999");
             panel.applyChanges();
             assertEquals(before, store.persisted);
             assertEquals(2, errors.size());
             panel.dispose();
+        });
+    }
+
+    @Test public void completeUrlsApplyAsCanonicalBasesAndExistingSavedBasesRemainValid() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var store = new Store();
+            String base = "http://localhost:9999/proxy/v1/";
+            store.preferences.putString("endpoint", base);
+            store.preferences.putString("model", "local-model");
+            var errors = new ArrayList<String>();
+            assertEquals(base, store.settings.snapshot().baseUrl());
+            var cancelled = new ChatPreferencesPanel(store.settings, errors::add);
+            cancelled.initialise();
+            var apiUrl = field(cancelled, "API URL (base or full chat/completions)");
+            assertEquals(base, apiUrl.getText());
+            apiUrl.setText(base + "chat/completions/");
+            cancelled.dispose();
+            assertEquals(base, store.preferences.getString("endpoint", ""));
+            assertEquals(0, store.settings.revision());
+
+            var applied = new ChatPreferencesPanel(store.settings, errors::add);
+            applied.initialise();
+            field(applied, "API URL (base or full chat/completions)").setText(base + "chat/completions/");
+            applied.applyChanges();
+            assertTrue(errors.isEmpty());
+            assertEquals(base, store.preferences.getString("endpoint", ""));
+            assertEquals(base, field(applied, "API URL (base or full chat/completions)").getText());
+            assertEquals(base, new ChatSettings(store.preferences).snapshot().baseUrl());
+            assertEquals(1, store.settings.revision());
+            applied.dispose();
         });
     }
 

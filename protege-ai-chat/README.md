@@ -10,10 +10,17 @@ to disambiguate. This is not a reasoner or a general ontology-editing interface.
 
 ## Connection preferences
 
-- **API base URL:** explicit HTTP(S) OpenAI-compatible API root, for example
-  `http://localhost:1234/v1`. Include `/v1` if the server requires it. The client
-  appends `chat/completions`; do not enter the complete completion URL. No default
-  remote server is selected. Prefer HTTPS for non-loopback servers.
+- **API URL:** an explicit absolute HTTP(S) OpenAI-compatible API base, such as
+  `http://localhost:1234/v1`, or a full endpoint ending in `/chat/completions`, such
+  as `https://aiapi-prod.stanford.edu/v1/chat/completions`. Include `/v1` if the
+  server requires it. Full endpoint entries (with or without trailing slashes) are
+  normalized to an equivalent base before the SDK appends `chat/completions` once.
+  For example, both `/proxy/team/v1` and `/proxy/team/v1/chat/completions/` send to
+  `/proxy/team/v1/chat/completions`; custom prefixes and encoded path segments are
+  retained. Other paths are treated as API bases, not guessed endpoint types.
+  Embedded credentials, query parameters and fragments are rejected. No default
+  remote server is selected. Prefer HTTPS for non-loopback servers. The Stanford
+  URL is a configuration example, not a verified service/authentication claim.
 - **Model identifier:** the server's exact model ID. It must support chat
   completions and function/tool calling with JSON object parameter schemas.
 - **API key:** optional and masked. A blank key sends no Authorization header,
@@ -27,7 +34,9 @@ to disambiguate. This is not a reasoner or a general ontology-editing interface.
   models that reject this option. No speculative provider controls are sent.
 
 Non-secret options use Protégé's application PreferencesManager set
-`org.protege.ai.chat` / `connection`. Cancel discards the panel's draft, including
+`org.protege.ai.chat` / `connection`. The existing `endpoint` preference continues
+storing the normalized base URL; existing saved base settings remain valid. Full
+endpoint input is displayed as that equivalent base after Apply. Cancel discards the panel's draft, including
 key edits. Invalid settings leave the previous configuration intact and show a
 safe error; the host Preferences dialog may close, so reopen it to correct them.
 Opening, validating or applying preferences makes no network request.

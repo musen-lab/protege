@@ -86,7 +86,7 @@ public class OntologyChatTab extends OWLWorkspaceTab {
                 status.setText(reason);
             }
         } catch (IllegalArgumentException e) {
-            status.setText("Configure the API base URL and model in Connection preferences.");
+            status.setText("Configure the API URL and model in Connection preferences.");
         } catch (IllegalStateException e) {
             status.setText("The tool registry is unavailable. Reopen this tab after window initialization.");
         }

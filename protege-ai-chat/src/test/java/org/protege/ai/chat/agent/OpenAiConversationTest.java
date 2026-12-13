@@ -27,7 +27,8 @@ import static org.mockito.Mockito.*;
 public class OpenAiConversationTest {
     @Test public void validatesConfigurationWithoutNetworkOrSecretDiagnostics() {
         for (String endpoint : List.of("", "file:///tmp/model", "https://u:secret@host/v1", "https://host/v1?key=secret",
-                "https://host/v1#secret", "http://host/v1/chat/completions", "http://localhost:65536/v1")) {
+                "https://host/v1#secret", "http://localhost:65536/v1", "v1/chat/completions", "http:/localhost/v1",
+                "https://host/v1/chat/completions?key=secret", "https://host/v1/chat/completions/#secret")) {
             var failure = assertThrows(IllegalArgumentException.class,
                     () -> new ModelConnection(endpoint, "model", 30, null, null));
             assertFalse(failure.getMessage().contains("secret"));
@@ -43,6 +44,72 @@ public class OpenAiConversationTest {
         assertEquals("http://localhost:9999/v1/", local.baseUrl());
         assertNull(local.apiKey());
         assertEquals("local-model", local.model());
+    }
+
+    @Test public void normalizesCompleteApiUrlsOfflineIncludingTheRequestedStanfordUrl() {
+        var stanford = new ModelConnection("https://aiapi-prod.stanford.edu/v1/chat/completions", "configured-model", 30, null, null);
+        assertEquals("https://aiapi-prod.stanford.edu/v1/", stanford.baseUrl());
+        assertEquals("https://example.org/", new ModelConnection("https://example.org/chat/completions/", "model", 30, null, null).baseUrl());
+        assertEquals("https://example.org/proxy%2Fteam//v1/", new ModelConnection(
+                "https://example.org/proxy%2Fteam//v1/chat/completions///", "model", 30, null, null).baseUrl());
+    }
+
+    @Test public void actualClientUsesExactPathsForBaseAndCompleteUrlsIncludingCustomPrefixes() throws Exception {
+        var paths = new CopyOnWriteArrayList<String>();
+        var methods = new CopyOnWriteArrayList<String>();
+        var unauthenticated = new CopyOnWriteArrayList<Boolean>();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            paths.add(exchange.getRequestURI().getRawPath());
+            methods.add(exchange.getRequestMethod());
+            unauthenticated.add(exchange.getRequestHeaders().getFirst("Authorization") == null);
+            exchange.getRequestBody().readAllBytes();
+            byte[] body = ("{\"id\":\"local-path-test\",\"object\":\"chat.completion\",\"model\":\"local-model\","
+                    + "\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            try (var out = exchange.getResponseBody()) { out.write(body); }
+        });
+        server.start();
+        var registry = mock(ToolRegistry.class);
+        when(registry.listTools()).thenReturn(List.of());
+        String origin = "http://127.0.0.1:" + server.getAddress().getPort();
+        record EndpointCase(String inputPath, String requestPath) {}
+        var cases = List.of(
+                new EndpointCase("/v1", "/v1/chat/completions"),
+                new EndpointCase("/v1/", "/v1/chat/completions"),
+                new EndpointCase("/v1/chat/completions", "/v1/chat/completions"),
+                new EndpointCase("/v1/chat/completions/", "/v1/chat/completions"),
+                new EndpointCase("/v1/chat/completions///", "/v1/chat/completions"),
+                new EndpointCase("", "/chat/completions"),
+                new EndpointCase("/", "/chat/completions"),
+                new EndpointCase("/chat/completions", "/chat/completions"),
+                new EndpointCase("/gateway/team/openai/v1", "/gateway/team/openai/v1/chat/completions"),
+                new EndpointCase("/gateway/team/openai/v1/", "/gateway/team/openai/v1/chat/completions"),
+                new EndpointCase("/gateway/team/openai/v1/chat/completions/", "/gateway/team/openai/v1/chat/completions"),
+                new EndpointCase("/gateway/chat/completions-proxy/v1", "/gateway/chat/completions-proxy/v1/chat/completions"),
+                new EndpointCase("/gateway%2Fteam/v1/chat/completions", "/gateway%2Fteam/v1/chat/completions"),
+                new EndpointCase("/gateway//v1/chat/completions", "/gateway//v1/chat/completions"),
+                new EndpointCase("/gateway//", "/gateway//chat/completions"));
+        try {
+            for (var entry : cases) {
+                int previous = paths.size();
+                var connection = new ModelConnection(origin + entry.inputPath(), "local-model", 5, null, null);
+                try (var conversation = new OpenAiConversation(connection, registry, () -> true)) {
+                    assertEquals("Client creation must not send a request", previous, paths.size());
+                    assertEquals("ok", conversation.reply("local path check"));
+                }
+                assertEquals(previous + 1, paths.size());
+                assertEquals(entry.inputPath(), entry.requestPath(), paths.getLast());
+                assertEquals("POST", methods.getLast());
+                assertTrue(unauthenticated.getLast());
+            }
+            for (String suffix : List.of("/v1/chat/completions?key=secret", "/v1/chat/completions#secret")) {
+                assertThrows(IllegalArgumentException.class, () -> new ModelConnection(origin + suffix, "local-model", 5, null, null));
+            }
+            assertEquals("Invalid URLs must not send requests", cases.size(), paths.size());
+        } finally { server.stop(0); }
     }
 
     @Test public void configuredRequestTimeoutBoundsLocalProviderWaitWithoutRetry() throws Exception {

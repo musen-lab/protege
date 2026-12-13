@@ -19,13 +19,18 @@ public final class ModelConnection {
                     || uri.getHost() == null || uri.getPort() > 65535 || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null) {
                 throw new IllegalArgumentException();
             }
-            if (uri.getPath().endsWith("/chat/completions") || uri.getPath().endsWith("/chat/completions/")) {
-                throw new IllegalArgumentException();
-            }
             String value = uri.toASCIIString();
+            String path = uri.getRawPath();
+            int pathEnd = path.length();
+            while (pathEnd > 0 && path.charAt(pathEnd - 1) == '/') pathEnd--;
+            if (path.substring(0, pathEnd).endsWith("/chat/completions")) {
+                // The SDK appends this suffix. Keep the raw prefix and its separator, including encoded/empty segments.
+                int trailingSlashes = path.length() - pathEnd;
+                value = value.substring(0, value.length() - trailingSlashes - "chat/completions".length());
+            }
             this.baseUrl = value.endsWith("/") ? value : value + "/";
         } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("Enter an HTTP(S) API base URL without credentials, query or fragment; not the chat/completions URL.");
+            throw new IllegalArgumentException("Enter an absolute HTTP(S) API base URL or full /chat/completions URL, without credentials, query or fragment.");
         }
         if (model == null || model.isBlank()) throw new IllegalArgumentException("Enter a model identifier.");
         if (timeoutSeconds < 1 || timeoutSeconds > 120) throw new IllegalArgumentException("Request timeout must be between 1 and 120 seconds.");
@@ -41,6 +46,7 @@ public final class ModelConnection {
         this.apiKey = key.isEmpty() ? null : key;
     }
 
+    /** SDK base URL, retaining the custom prefix; complete chat-completions inputs normalize to this form. */
     public String baseUrl() { return baseUrl; }
     public String model() { return model; }
     public Duration timeout() { return timeout; }
