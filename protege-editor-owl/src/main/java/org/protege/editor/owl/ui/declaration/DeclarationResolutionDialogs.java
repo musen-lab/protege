@@ -1,6 +1,7 @@
 package org.protege.editor.owl.ui.declaration;
 
 import org.protege.editor.owl.model.declaration.resolution.DeclarationResolutionPlanner;
+import org.protege.editor.owl.ui.declaration.DeclarationResolutionActions.DestinationChoice;
 import org.semanticweb.owlapi.model.OWLEntity;
 import org.semanticweb.owlapi.model.OWLOntologyID;
 import org.semanticweb.owlapi.model.OWLOntology;
@@ -8,6 +9,7 @@ import org.semanticweb.owlapi.model.OWLOntology;
 import javax.swing.*;
 import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.event.ActionEvent;
 import java.util.List;
 import java.util.Optional;
 
@@ -24,31 +26,57 @@ final class DeclarationResolutionDialogs implements DeclarationResolutionActions
     }
 
     @Override
-    public OWLOntology chooseMissingTarget(OWLEntity entity, List<OWLOntology> ontologies,
+    public DestinationChoice chooseMissingTarget(OWLEntity entity, List<OWLOntology> ontologies,
                                            Optional<OWLOntologyID> suggested, int index, int total) {
-        return chooseTarget("Add the missing declaration for", entity, ontologies, suggested, index, total);
+        return chooseTarget("Add the missing declaration for", entity, ontologies, suggested, index, total, "missing");
     }
 
     @Override
-    public OWLOntology chooseMisplacedTarget(OWLEntity entity, List<OWLOntology> ontologies,
+    public DestinationChoice chooseMisplacedTarget(OWLEntity entity, List<OWLOntology> ontologies,
                                              Optional<OWLOntologyID> suggested, int index, int total) {
-        return chooseTarget("Move the misplaced declaration for", entity, ontologies, suggested, index, total);
+        return chooseTarget("Move the misplaced declaration for", entity, ontologies, suggested, index, total, "misplaced");
     }
 
-    private OWLOntology chooseTarget(String instruction, OWLEntity entity, List<OWLOntology> ontologies,
-                                     Optional<OWLOntologyID> suggested, int index, int total) {
+    private DestinationChoice chooseTarget(String instruction, OWLEntity entity, List<OWLOntology> ontologies,
+                                            Optional<OWLOntologyID> suggested, int index, int total, String type) {
         DeclarationDestinationPanel choice = new DeclarationDestinationPanel(
                 entityRenderer, entity, ontologies, suggested, instruction);
-        while (JOptionPane.showConfirmDialog(parent, choice.getComponent(),
-                "Choose declaration destination (" + index + " of " + total + ")",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE) == JOptionPane.OK_OPTION) {
-            if (choice.getSelectedOntology() != null) {
-                return choice.getSelectedOntology();
+        JOptionPane prompt = destinationPrompt(choice.getComponent());
+        JDialog dialog = prompt.createDialog(parent,
+                "Choose destination of " + type + " entity (" + index + " of " + total + ")");
+        try {
+            while (true) {
+                prompt.setValue(JOptionPane.UNINITIALIZED_VALUE);
+                dialog.setVisible(true);
+                if ("Skip".equals(prompt.getValue())) {
+                    return DestinationChoice.skip();
+                }
+                if (!"OK".equals(prompt.getValue())) {
+                    return DestinationChoice.cancel();
+                }
+                if (choice.getSelectedOntology() != null) {
+                    return DestinationChoice.use(choice.getSelectedOntology());
+                }
+                JOptionPane.showMessageDialog(parent, "Choose an ontology for this entity before continuing.",
+                        "Choose declaration destination", JOptionPane.INFORMATION_MESSAGE);
             }
-            JOptionPane.showMessageDialog(parent, "Choose an ontology for this entity before continuing.",
-                    "Choose declaration destination", JOptionPane.INFORMATION_MESSAGE);
+        } finally {
+            dialog.dispose();
         }
-        return null;
+    }
+
+    /** Builds the per-entity destination prompt with an explicit Skip action. */
+    static JOptionPane destinationPrompt(Component content) {
+        JOptionPane prompt = new JOptionPane(content, JOptionPane.QUESTION_MESSAGE, JOptionPane.DEFAULT_OPTION,
+                null, new Object[]{"OK", "Skip"}, "OK");
+        prompt.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke("ESCAPE"), "ignoreEscape");
+        prompt.getActionMap().put("ignoreEscape", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                // Consume Escape so it cannot discard the destination choices collected so far.
+            }
+        });
+        return prompt;
     }
 
     @Override
@@ -61,6 +89,11 @@ final class DeclarationResolutionDialogs implements DeclarationResolutionActions
         content.add(new JLabel("Changes are undoable. Save the affected ontologies to keep them."), BorderLayout.SOUTH);
         return JOptionPane.showConfirmDialog(parent, content, "Resolve entity declarations",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION;
+    }
+
+    @Override
+    public void showInformation(String message) {
+        JOptionPane.showMessageDialog(parent, message, DeclarationCheckReportPanel.TITLE, JOptionPane.INFORMATION_MESSAGE);
     }
 
     @Override
