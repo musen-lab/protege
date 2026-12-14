@@ -40,8 +40,8 @@ public final class OntologyChatSession implements ChatConversation {
         this.currentContext = Objects.requireNonNull(currentContext, "Context guard must not be null");
         var json = ToolJsonConfiguration.createJsonMapper();
         var codec = new ToolJsonCodec(json.reader(), json.writer());
-        var tools = new RegistryTools(registry, new AgentToolInputContractFactory(json),
-                new AgentToolInputProcessor(codec), codec, json, this::isCurrent).snapshot();
+        var tools = new LangChainToolAdapter(registry, new AgentToolInputContractFactory(json),
+                new AgentToolInputProcessor(codec), codec, json, this::isCurrent).adapt();
         this.memory = MessageWindowChatMemory.withMaxMessages(40);
         ChatModel guarded = new ChatModel() {
             @Override public ChatRequestParameters defaultRequestParameters() { return model.defaultRequestParameters(); }

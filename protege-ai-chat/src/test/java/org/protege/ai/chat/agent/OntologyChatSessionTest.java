@@ -12,6 +12,8 @@ import org.junit.Before;
 import org.junit.Test;
 import org.protege.ai.api.AgentTool;
 import org.protege.ai.core.AgentToolRegistry;
+import org.protege.ai.core.AgentToolInputContractFactory;
+import org.protege.ai.core.AgentToolInputProcessor;
 import org.protege.ai.core.ToolJsonCodec;
 import org.protege.ai.core.ToolJsonConfiguration;
 import org.protege.ai.core.plugin.AgentToolPlugin;
@@ -57,7 +59,8 @@ public class OntologyChatSessionTest {
 
     private <I extends Record> AgentToolPlugin<I> source(AgentTool<I> tool) {
         var extension = mock(IExtension.class);
-        when(extension.getUniqueIdentifier()).thenReturn("test." + tool.getName());
+        String id = "test." + tool.getName();
+        when(extension.getUniqueIdentifier()).thenReturn(id);
         return new AgentToolPlugin<>(extension, null) {
             @Override public AgentTool<I> newInstance() { return tool; }
         };
@@ -72,7 +75,7 @@ public class OntologyChatSessionTest {
                 .map(ToolExecutionResultMessage.class::cast).reduce((left, right) -> right).orElseThrow();
     }
 
-    @Test public void actualAiServicesCallsRegistryToolsForSearchParentsChildrenAndFollowUp() throws Exception {
+    @Test public void actualAiServicesCallsAdaptedToolsForSearchParentsChildrenAndFollowUp() throws Exception {
         var model = new ScriptedModel();
         model.add(request -> {
             assertEquals(3, request.parameters().toolSpecifications().size());
@@ -132,6 +135,28 @@ public class OntologyChatSessionTest {
     private String jsonRead(String value, String field) {
         try { return json.readTree(value).path(field).asText(); }
         catch (Exception e) { throw new AssertionError(e); }
+    }
+
+    @Test @SuppressWarnings("unchecked")
+    public void adaptCapturesReadOnlySessionBindingsWithoutOwningOrReplacingTheRegistry() throws Exception {
+        var adapter = new LangChainToolAdapter(registry, new AgentToolInputContractFactory(json),
+                new AgentToolInputProcessor(codec), codec, json, () -> true);
+        var captured = adapter.adapt();
+        assertEquals(List.of("findEntities", "listChildClasses", "listParentClasses"),
+                captured.keySet().stream().map(specification -> specification.name()).toList());
+        assertThrows(UnsupportedOperationException.class, captured::clear);
+        AgentTool<FindEntitiesTool.Arguments> late = mock(AgentTool.class);
+        when(late.getName()).thenReturn("lateTool"); when(late.getDescription()).thenReturn("Late registered test tool");
+        when(late.getInputType()).thenReturn(FindEntitiesTool.Arguments.class);
+        assertTrue(registry.register(source(late)));
+        assertEquals(3, captured.size()); assertEquals(4, adapter.adapt().size());
+        var search = captured.entrySet().stream().filter(entry -> entry.getKey().name().equals("findEntities")).findFirst().orElseThrow().getValue();
+        var request = ToolExecutionRequest.builder().id("adapter-search").name("findEntities").arguments("{\"query\":\"shared\"}").build();
+        assertEquals(2, codec.deserialize(search.execute(request, null), EntityResults.class).entities().size());
+        registry.dispose();
+        assertEquals("NOT_FOUND", jsonRead(search.execute(request, null), "status"));
+        assertEquals("Captured metadata survives registry disposal but cannot run removed tools", 3, captured.size());
+        verify(late, never()).execute(any());
     }
 
     @Test public void separateSessionsHaveIndependentConversationMemory() {

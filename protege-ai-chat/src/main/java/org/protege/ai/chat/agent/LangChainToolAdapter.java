@@ -20,8 +20,8 @@ import java.util.Objects;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 
-/** A per-conversation snapshot of the existing registry, not an independent discovery service. */
-final class RegistryTools {
+/** Adapts existing registry tools into per-conversation LangChain4j bindings; owns no tools or registry. */
+final class LangChainToolAdapter {
     private final ToolRegistry registry;
     private final AgentToolInputContractFactory contracts;
     private final AgentToolExecutor executor;
@@ -29,7 +29,7 @@ final class RegistryTools {
     private final ObjectMapper json;
     private final BooleanSupplier currentContext;
 
-    RegistryTools(ToolRegistry registry, AgentToolInputContractFactory contracts,
+    LangChainToolAdapter(ToolRegistry registry, AgentToolInputContractFactory contracts,
                   AgentToolInputProcessor processor, ToolJsonCodec codec, ObjectMapper json,
                   BooleanSupplier currentContext) {
         this.registry = Objects.requireNonNull(registry);
@@ -40,7 +40,8 @@ final class RegistryTools {
         this.currentContext = Objects.requireNonNull(currentContext);
     }
 
-    Map<ToolSpecification, ToolExecutor> snapshot() {
+    /** Captures current bindings in a read-only session snapshot. Executors still check registration identity and context. */
+    Map<ToolSpecification, ToolExecutor> adapt() {
         var result = new LinkedHashMap<ToolSpecification, ToolExecutor>();
         registry.listTools().stream().sorted().forEach(name -> {
             var tool = registry.findTool(name).orElseThrow(() -> new IllegalStateException("A registered tool disappeared."));
