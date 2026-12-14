@@ -5,11 +5,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.jsonldjava.core.JsonLdConsts;
 import com.github.jsonldjava.core.JsonLdOptions;
 import com.github.jsonldjava.core.JsonLdProcessor;
+import com.github.jsonldjava.core.RDFDataset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Collections;
 import com.github.jsonldjava.utils.JsonUtils;
 import org.junit.Test;
 
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
 
 import static org.junit.Assert.*;
 
@@ -45,7 +48,7 @@ public class JsonLdPostProcessorTest {
                 fromRdf.setUseRdfType(rdfType);
                 Object previous = JsonLdProcessor.fromRDF(nquads, fromRdf);
 
-                Object current = rebuild(prefs);
+                Object current = fromDataset(prefs);
                 // Canonical RDF compares meaning regardless of node order and blank-node labels.
                 assertEquals(canonicalRdf(previous), canonicalRdf(current));
                 JsonNode subject = subject(current);
@@ -60,10 +63,33 @@ public class JsonLdPostProcessorTest {
         }
     }
 
-    private static Object rebuild(JsonLdPreferences prefs) throws Exception {
-        try (ByteArrayInputStream input = new ByteArrayInputStream(DRAFT.getBytes(StandardCharsets.UTF_8))) {
-            return JsonLdPostProcessor.rebuild(input, prefs);
-        }
+    private static Object fromDataset(JsonLdPreferences prefs) throws Exception {
+        RDFDataset dataset = (RDFDataset) JsonLdProcessor.toRDF(JsonUtils.fromString(DRAFT), new JsonLdOptions());
+        return JsonLdPostProcessor.fromDataset(dataset, prefs);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void rdfTypeRetainsItsNaturalFieldPosition() throws Exception {
+        RDFDataset dataset = new RDFDataset();
+        dataset.addTriple("urn:subject", "urn:before", "first", null, null);
+        dataset.addTriple("urn:subject", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "urn:Class");
+        dataset.addTriple("urn:subject", "urn:after", "last", null, null);
+        JsonLdPreferences prefs = JsonLdPreferences.ofPreset(JsonLdPreset.WEB_FRIENDLY);
+        prefs.setUseRdfType(true);
+        prefs.setKeyOrdering(KeyOrdering.NONE);
+        JsonLdOptions options = new JsonLdOptions();
+        options.setUseRdfType(true);
+        options.setUseNativeTypes(prefs.isUseNativeTypes());
+        List<Object> expected = (List<Object>) JsonLdProcessor.fromRDF(dataset, options, RDFDataset.class::cast);
+        List<Object> actual = (List<Object>) JsonLdPostProcessor.fromDataset(dataset, prefs);
+        assertEquals(new ArrayList<>(((Map<?, ?>) expected.get(0)).keySet()),
+                new ArrayList<>(((Map<?, ?>) actual.get(0)).keySet()));
+        prefs.setDocumentForm(DocumentForm.EXPANDED);
+        prefs.setBlankNodeEmbedding(BlankNodeEmbedding.REFERENCE);
+        assertEquals(new ObjectMapper().valueToTree(expected).toString(),
+                JsonLdPostProcessor.shapeAndFinish(actual, Collections.emptyMap(),
+                        Collections.emptySet(), prefs).toString());
     }
 
     private static Object canonicalRdf(Object expanded) throws Exception {

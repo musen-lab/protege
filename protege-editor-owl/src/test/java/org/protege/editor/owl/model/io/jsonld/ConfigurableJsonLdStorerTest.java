@@ -2,6 +2,9 @@ package org.protege.editor.owl.model.io.jsonld;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.jsonldjava.core.JsonLdConsts;
+import com.github.jsonldjava.core.JsonLdOptions;
+import com.github.jsonldjava.core.JsonLdProcessor;
 import org.junit.Before;
 import org.junit.Test;
 import org.semanticweb.owlapi.apibinding.OWLManager;
@@ -13,14 +16,11 @@ import org.semanticweb.owlapi.model.*;
 import org.semanticweb.owlapi.rio.RioJsonLDStorerFactory;
 
 import java.io.ByteArrayOutputStream;
+import java.io.ByteArrayInputStream;
+import java.io.InterruptedIOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.HashSet;
 import java.util.Set;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import static org.junit.Assert.*;
 
@@ -243,30 +243,80 @@ public class ConfigurableJsonLdStorerTest {
     }
 
     @Test
-    public void deletesTheTemporaryDraftAfterSaving() throws Exception {
-        Set<Path> before = temporaryDrafts();
-        save(ontology, formatWithPrefixes());
-        assertEquals(before, temporaryDrafts());
+    public void directRenderingMatchesThePreviousDraftPipeline() throws Exception {
+        OWLClass cat = df.getOWLClass(IRI.create(NS + "Cat"));
+        manager.addAxiom(ontology, df.getOWLSubClassOfAxiom(cat, df.getOWLThing(),
+                java.util.Collections.singleton(df.getOWLAnnotation(df.getRDFSComment(),
+                        df.getOWLLiteral("annotated axiom")))));
+        addAnnotation(cat, df.getRDFSComment(), df.getOWLLiteral("é\n\"quoted\""));
+        addAnnotation(cat, df.getRDFSComment(), df.getOWLLiteral("01", df.getIntegerOWLDatatype()));
+        OWLAnonymousIndividual a = df.getOWLAnonymousIndividual("a");
+        OWLAnonymousIndividual b = df.getOWLAnonymousIndividual("b");
+        manager.addAxiom(ontology, df.getOWLAnnotationAssertionAxiom(df.getRDFSSeeAlso(), cat.getIRI(), a));
+        manager.addAxiom(ontology, df.getOWLAnnotationAssertionAxiom(df.getRDFSSeeAlso(), a, b));
+        manager.addAxiom(ontology, df.getOWLAnnotationAssertionAxiom(df.getRDFSSeeAlso(), b, a));
+        manager.applyChange(new AddOntologyAnnotation(ontology,
+                df.getOWLAnnotation(df.getRDFSLabel(), df.getOWLLiteral("Ontology", "en"))));
+        manager.applyChange(new AddImport(ontology,
+                df.getOWLImportsDeclaration(IRI.create("http://example.org/imported"))));
+        JsonLdOptions canonical = new JsonLdOptions();
+        canonical.format = JsonLdConsts.APPLICATION_NQUADS;
+        for (boolean missingTypes : new boolean[]{false, true}) {
+            RDFJsonLDDocumentFormat format = new RDFJsonLDDocumentFormat();
+            format.setAddMissingTypes(missingTypes);
+            ByteArrayOutputStream draft = new ByteArrayOutputStream();
+            new RioJsonLDStorerFactory().createStorer().storeOntology(ontology, new StreamDocumentTarget(draft), format);
+            for (boolean nativeTypes : new boolean[]{false, true}) {
+                for (boolean rdfType : new boolean[]{false, true}) {
+                    prefs.setUseNativeTypes(nativeTypes);
+                    prefs.setUseRdfType(rdfType);
+                    Object expected = LegacyJsonLdDraft.read(new ByteArrayInputStream(draft.toByteArray()), prefs);
+                    Object actual = JsonLdPostProcessor.fromDataset(JsonLdDatasetBuilder.build(ontology, format), prefs);
+                    assertEquals(JsonLdProcessor.normalize(expected, canonical), JsonLdProcessor.normalize(actual, canonical));
+                }
+            }
+        }
     }
 
     @Test
-    public void deletesTheTemporaryDraftWhenPostProcessingFails() throws Exception {
+    public void collidingStatementHashesDoNotBreakDefaultGraphDeduplication() throws Exception {
+        // Java's Aa/BB strings share a hash; enough combinations treeify a HashMap bucket.
+        for (int i = 0; i < 32; i++) {
+            StringBuilder id = new StringBuilder(NS);
+            for (int bit = 0; bit < 5; bit++) {
+                id.append((i & (1 << bit)) == 0 ? "Aa" : "BB");
+            }
+            manager.addAxiom(ontology, df.getOWLAnnotationAssertionAxiom(df.getRDFSComment(),
+                    IRI.create(id.toString()), df.getOWLLiteral("collision")));
+        }
+        long count = JsonLdDatasetBuilder.build(ontology, formatWithPrefixes()).getQuads("@default").stream()
+                .filter(quad -> "collision".equals(quad.getObject().getValue())).count();
+        assertEquals(32, count);
+    }
+
+    @Test
+    public void directRenderingHonorsCancellation() throws Exception {
+        Thread.currentThread().interrupt();
+        try {
+            JsonLdDatasetBuilder.build(ontology, formatWithPrefixes());
+            fail("Rendering must honor interruption");
+        } catch (InterruptedIOException expected) {
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
+    public void termCollisionsStillStopSaving() throws Exception {
         prefs.setTermCollisionPolicy(TermCollisionPolicy.ERROR);
         manager.addAxiom(ontology, df.getOWLDeclarationAxiom(
                 df.getOWLDataProperty(IRI.create(OTHER_NS + "age"))));
-        Set<Path> before = temporaryDrafts();
         try {
             save(ontology, formatWithPrefixes());
             fail("The short-name collision should stop the save");
         } catch (OWLOntologyStorageException expected) {
-            assertEquals(before, temporaryDrafts());
-        }
-    }
-
-    private static Set<Path> temporaryDrafts() throws Exception {
-        try (Stream<Path> files = Files.list(Paths.get(System.getProperty("java.io.tmpdir")))) {
-            return files.filter(path -> path.getFileName().toString().startsWith("protege-jsonld-"))
-                    .collect(Collectors.toSet());
+            assertTrue(expected.getMessage().contains("age"));
         }
     }
 
