@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 import static org.junit.Assert.*;
@@ -66,6 +67,12 @@ public class OntologyChatSessionTest {
         };
     }
 
+    private OntologyChatSession registrySession(ChatModel model, BooleanSupplier current) {
+        var bindings = new LangChainToolAdapter(registry, new AgentToolInputContractFactory(json),
+                new AgentToolInputProcessor(codec), codec, json, current).adapt();
+        return new OntologyChatSession(model, bindings, current);
+    }
+
     private static AiMessage call(String name, String arguments) {
         return AiMessage.from(ToolExecutionRequest.builder().id("call-" + name).name(name).arguments(arguments).build());
     }
@@ -102,7 +109,7 @@ public class OntologyChatSessionTest {
             return AiMessage.from("The asserted parent is B; B has A as a direct asserted child.");
         });
         var before = ontology.getAxioms();
-        try (var session = new OntologyChatSession(model, registry, () -> true)) {
+        try (var session = registrySession(model, () -> true)) {
             assertTrue(session.reply("Find Shared").contains("Which full IRI"));
             assertTrue(session.reply(a).contains("asserted parent is B"));
         }
@@ -126,7 +133,7 @@ public class OntologyChatSessionTest {
             return AiMessage.from("Please provide a full class IRI; deletion is unavailable.");
         });
         var before = ontology.getAxioms();
-        try (var session = new OntologyChatSession(model, registry, () -> true)) {
+        try (var session = registrySession(model, () -> true)) {
             assertTrue(session.reply("bad requests").contains("unavailable"));
         }
         assertEquals(before, ontology.getAxioms());
@@ -167,8 +174,8 @@ public class OntologyChatSessionTest {
                     .anyMatch(message -> message.singleText().equals("private first session")));
             return AiMessage.from("second reply");
         });
-        try (var first = new OntologyChatSession(model, registry, () -> true);
-             var second = new OntologyChatSession(model, registry, () -> true)) {
+        try (var first = registrySession(model, () -> true);
+             var second = registrySession(model, () -> true)) {
             assertEquals("first reply", first.reply("private first session"));
             assertEquals("second reply", second.reply("new session"));
         }
@@ -178,7 +185,7 @@ public class OntologyChatSessionTest {
         var current = new AtomicBoolean(true);
         var model = new ScriptedModel();
         model.add(request -> { current.set(false); return call("listParentClasses", "{\"classIri\":\"" + a + "\"}"); });
-        try (var session = new OntologyChatSession(model, registry, current::get)) {
+        try (var session = registrySession(model, current::get)) {
             assertThrows(CancellationException.class, () -> session.reply("parents"));
         }
         assertEquals(1, model.requests.size());
@@ -187,7 +194,7 @@ public class OntologyChatSessionTest {
     @Test public void repeatedToolCallsAreBoundedByAiServicesNotAManualLoop() {
         var model = new ScriptedModel();
         model.fallback = request -> call("findEntities", "{\"query\":\"shared\"}");
-        try (var session = new OntologyChatSession(model, registry, () -> true)) {
+        try (var session = registrySession(model, () -> true)) {
             assertThrows(RuntimeException.class, () -> session.reply("loop"));
         }
         assertTrue(model.requests.size() >= 8);
@@ -196,10 +203,10 @@ public class OntologyChatSessionTest {
 
     @Test public void closedOrInterruptedSessionsDoNotInvokeTheModel() {
         var model = new ScriptedModel();
-        var session = new OntologyChatSession(model, registry, () -> true);
+        var session = registrySession(model, () -> true);
         session.close();
         assertThrows(CancellationException.class, () -> session.reply("closed"));
-        var interrupted = new OntologyChatSession(model, registry, () -> true);
+        var interrupted = registrySession(model, () -> true);
         try {
             Thread.currentThread().interrupt();
             assertThrows(CancellationException.class, () -> interrupted.reply("interrupted"));
