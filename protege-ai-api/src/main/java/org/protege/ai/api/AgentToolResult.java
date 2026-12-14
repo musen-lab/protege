@@ -1,15 +1,14 @@
 package org.protege.ai.api;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
-
-import java.util.Objects;
-
-/** A domain-neutral tool outcome. Serialization is separate from execution. */
 public sealed interface AgentToolResult permits AgentToolResult.Success, AgentToolResult.Failed {
 
     String status();
 
     String message();
+
+    default String asText() {
+        return "status: %s\nmessage:\n%s".formatted(status(), message());
+    }
 
     record Success(String message) implements AgentToolResult {
         @Override
