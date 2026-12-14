@@ -41,6 +41,20 @@ key edits. Invalid settings leave the previous configuration intact and show a
 safe error; the host Preferences dialog may close, so reopen it to correct them.
 Opening, validating or applying preferences makes no network request.
 
+**Check API connection: Test connection** is one horizontal unit in the right
+input column, with the left parameter slot empty. It uses the current **unsaved**
+fields. The single button is disabled while testing; there is no initial result or helper
+message. After completion, an inline green success or red failure message conveys
+the outcome in text. The test sends one short model prompt without tools, ontology
+content or chat memory. Success means a model response was received, not just that
+a URL parsed; remote response/error bodies are not displayed. Testing does not save
+settings or change the shared session key. The selected timeout bounds the test;
+field edits, Apply and disposal cancel owned work and clear stale results. Cancellation cannot undo a request already
+received by a provider. Neither closing Preferences nor opening the chat tab runs
+a preflight. Normal chat **Send** makes the actual conversation request directly;
+connection failures/timeouts/empty responses produce safe feedback and leave busy
+state, rather than starting a separate connection check.
+
 Apply/OK cancels requests and clears conversations in all open chat tabs; their
 next Send creates a new client/session from one validated immutable configuration.
 Provider/model settings are never switched within a conversation. Conversations

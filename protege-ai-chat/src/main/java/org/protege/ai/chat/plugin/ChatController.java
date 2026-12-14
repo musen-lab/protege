@@ -27,7 +27,8 @@ public final class ChatController implements AutoCloseable {
     private Future<?> active;
     private ScheduledFuture<?> alarm;
 
-    public ChatController(Function<BooleanSupplier, ChatConversation> factory, Consumer<Update> listener,
+    public ChatController(Function<BooleanSupplier, ChatConversation> factory,
+                          Consumer<Update> listener,
                           Executor ui, Duration timeout) {
         this.factory = Objects.requireNonNull(factory);
         this.listener = Objects.requireNonNull(listener);
@@ -71,10 +72,11 @@ public final class ChatController implements AutoCloseable {
                 }
             }
             String response = session.reply(message);
+            if (response == null || response.isBlank()) throw new IllegalStateException("The model returned no text.");
             complete(token, new Update(Kind.ASSISTANT, response, false));
         } catch (CancellationException e) {
             complete(token, new Update(Kind.ERROR, "Request cancelled.", false));
-        } catch (Exception e) {
+        } catch (Exception | LinkageError e) {
             // Transport errors can contain endpoint/authentication details. Never echo them to the transcript.
             complete(token, new Update(Kind.ERROR, "Request failed. Check the connection settings and try again.", false));
         }

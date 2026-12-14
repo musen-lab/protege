@@ -121,6 +121,25 @@ public class ChatControllerTest {
         } finally { edt(controller::close); }
     }
 
+    @Test public void emptyRepliesAndClientLinkageErrorsProduceFeedbackInsteadOfSilentBusyState() throws Exception {
+        for (int mode = 0; mode < 4; mode++) {
+            int outcome = mode;
+            var failed = new CountDownLatch(1);
+            var controller = new ChatController(guard -> responding(message -> {
+                if (outcome == 3) throw new NoClassDefFoundError("synthetic-private-client-detail");
+                return outcome == 0 ? null : outcome == 1 ? "" : " ";
+            }), update -> {
+                if (update.kind() == ChatController.Kind.ERROR) {
+                    assertFalse(update.busy()); assertFalse(update.text().contains("private-client-detail")); failed.countDown();
+                }
+            }, SwingUtilities::invokeLater, Duration.ofSeconds(2));
+            try {
+                edt(() -> assertTrue(controller.send("normal request"))); await(failed);
+                edt(() -> assertFalse(controller.isBusy()));
+            } finally { edt(controller::close); }
+        }
+    }
+
     @Test public void deadlineCancelsTurnAndAllowsFreshSession() throws Exception {
         var timeout = new CountDownLatch(1);
         var replied = new CountDownLatch(1);
