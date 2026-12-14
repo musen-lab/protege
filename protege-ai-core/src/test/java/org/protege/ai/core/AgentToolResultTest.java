@@ -37,6 +37,24 @@ public class AgentToolResultTest {
     }
 
     @Test
+    public void asTextIncludesComputedSuccessStatusAndSuppliedFailureCode() {
+        assertEquals("status: SUCCESS\nmessage:\nSaved.", AgentToolResult.success("Saved.").asText());
+        assertEquals("status: READ_ONLY\nmessage:\nThe file is read-only.",
+                AgentToolResult.failed("READ_ONLY", "The file is read-only.").asText());
+    }
+
+    @Test
+    public void asTextPreservesVerbatimMultilineUnicodeAndFormatCharactersWithoutMutation() {
+        String message = "First line\n\"quoted\" \\ path %s 100% 😀";
+        var success = AgentToolResult.success(message);
+        var failure = AgentToolResult.failed("CUSTOM_%s", message);
+        assertEquals("status: SUCCESS\nmessage:\n" + message, success.asText());
+        assertEquals("status: CUSTOM_%s\nmessage:\n" + message, failure.asText());
+        assertSame(message, success.message()); assertSame(message, failure.message());
+        assertEquals("SUCCESS", success.status()); assertEquals("CUSTOM_%s", failure.status());
+    }
+
+    @Test
     public void codecSerializesTheCurrentOutcomeRecordsWithoutSynthesizingAPayload() throws Exception {
         var success = AgentToolResult.success("Saved.");
         var failure = AgentToolResult.failed("READ_ONLY", "The file is read-only.");
