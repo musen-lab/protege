@@ -16,6 +16,7 @@ import org.semanticweb.owlapi.formats.PrefixDocumentFormat;
 import org.semanticweb.owlapi.formats.RDFJsonDocumentFormat;
 import org.semanticweb.owlapi.formats.RDFJsonLDDocumentFormat;
 import org.semanticweb.owlapi.io.IRIDocumentSource;
+import org.semanticweb.owlapi.io.FileDocumentSource;
 import org.semanticweb.owlapi.model.*;
 
 import java.io.File;
@@ -249,6 +250,23 @@ public class JsonLdSavePathsTest {
             OWLOntologyManager loadingManager = OntologyLoader.createInterceptingManager(() -> {});
             OWLOntology opened = loadingManager.loadOntologyFromOntologyDocument(new IRIDocumentSource(IRI.create(file)));
             assertEquals("Preset " + preset, content(ontology), content(opened));
+        }
+    }
+
+    @Test
+    public void plainOwlApiLoadsEveryPresetWhenJsonLdIsSpecifiedExplicitly() throws Exception {
+        for (JsonLdPreset preset : JsonLdPreset.values()) {
+            if (preset == JsonLdPreset.CUSTOM) {
+                continue;
+            }
+            prefs.applyPreset(preset);
+            File file = folder.newFile("explicit-" + preset.name() + ".jsonld");
+            ontology.saveOntology(formatWithPrefixes(), IRI.create(file));
+            OWLOntologyManager plain = OWLManager.createOWLOntologyManager();
+            OWLOntology opened = plain.loadOntologyFromOntologyDocument(
+                    new FileDocumentSource(file, new RDFJsonLDDocumentFormat()));
+            assertEquals("Preset " + preset, content(ontology), content(opened));
+            assertEquals(ontology.getOntologyID(), opened.getOntologyID());
         }
     }
 
