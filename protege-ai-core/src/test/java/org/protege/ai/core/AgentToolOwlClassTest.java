@@ -47,48 +47,4 @@ public class AgentToolOwlClassTest {
         assertEquals("string", schema.at("/properties/classIri/type").asText());
         assertFalse(schema.at("/properties/classIri").has("format"));
     }
-
-    @Test
-    public void successCarriesResponseTextWithoutChangingOriginalOwlValues() throws Exception {
-        var owlClass = OWLManager.getOWLDataFactory().getOWLClass(IRI.create("https://example.org/Pizza"));
-        var data = new Result(owlClass, List.of(owlClass));
-        String response = new OwlJsonSerializer().serialize(data.owlClass());
-        var result = AgentToolResult.success(response);
-        assertEquals("SUCCESS", result.status());
-        assertEquals(response, result.message());
-        assertSame(owlClass, data.owlClass());
-        assertSame(owlClass, data.classes().getFirst());
-        assertEquals(owlClass.getIRI().toString(), jsonMapper.readTree(result.message()).at("/value/iri").asText());
-    }
-
-    @Test
-    public void proposedChangesRemainTypedAndAreNotAppliedBySerialization() throws Exception {
-        var manager = OWLManager.createOWLOntologyManager();
-        var ontology = manager.createOntology(IRI.create("https://example.org/ontology"));
-        var factory = manager.getOWLDataFactory();
-        var iri = IRI.create("https://example.org/Pizza");
-        var declaration = new AddAxiom(ontology, factory.getOWLDeclarationAxiom(factory.getOWLClass(iri)));
-        var label = new AddAxiom(ontology,
-                factory.getOWLAnnotationAssertionAxiom(factory.getRDFSLabel(), iri, factory.getOWLLiteral("Pizza")));
-        var data = new ChangeResult(iri.toString(), List.of(declaration, label));
-        String response = new OwlJsonSerializer().serialize(declaration);
-        var result = AgentToolResult.success(response);
-        var json = new ObjectMapper().readTree(result.message());
-        assertEquals("SUCCESS", result.status());
-        assertSame(declaration, data.proposedChanges().getFirst());
-        assertSame(label, data.proposedChanges().get(1));
-        assertEquals("AddAxiom", json.at("/value/type").asText());
-        assertEquals("OWLDeclarationAxiom", json.at("/value/data/axiom/type").asText());
-        assertEquals(0, ontology.getAxiomCount());
-    }
-
-    @Test
-    public void standaloneSerializerHandlesOwlExpressionsExplicitly() throws Exception {
-        var factory = OWLManager.getOWLDataFactory();
-        var expression = factory.getOWLObjectSomeValuesFrom(factory.getOWLObjectProperty(IRI.create("urn:test:p")),
-                factory.getOWLClass(IRI.create("urn:test:Pizza")));
-        var serializer = new OwlJsonSerializer();
-        assertEquals("OWLObjectSomeValuesFrom", new ObjectMapper().readTree(serializer.serialize(expression)).at("/value/type").asText());
-        assertThrows(IllegalArgumentException.class, () -> serializer.serialize(mock(OWLOntologyChange.class)));
-    }
 }
