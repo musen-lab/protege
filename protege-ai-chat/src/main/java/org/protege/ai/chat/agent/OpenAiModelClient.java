@@ -30,7 +30,10 @@ final class OpenAiModelClient implements AutoCloseable {
 
     ChatModel model() { return model; }
 
-    @Override public void close() {
+    boolean isClosed() { return closed.get(); }
+
+    @Override
+    public void close() {
         if (!closed.compareAndSet(false, true)) return;
         // JDK close may await an interrupted request; never block Swing cancellation/disposal.
         Thread.ofVirtual().name("protege-chat-http-close").start(() -> {

@@ -349,7 +349,7 @@ public class ChatPreferencesPanelTest {
                 assertFalse(components(panel.get(), JSpinner.class).get(1).isEnabled());
             });
             assertTrue(requests.isEmpty());
-            try (var conversation = new OpenAiConversation(store.settings.snapshot(), registry, () -> true)) {
+            try (var conversation = OpenAiConversation.create(store.settings.snapshot(), registry, () -> true)) {
                 assertEquals("ok", conversation.reply("local temperature check"));
             }
             assertFalse(requests.getLast().has("temperature"));
@@ -359,7 +359,7 @@ public class ChatPreferencesPanelTest {
                 panel.get().applyChanges();
             });
             assertEquals(1, requests.size()); // Applying preferences does not request inference.
-            try (var conversation = new OpenAiConversation(store.settings.snapshot(), registry, () -> true)) {
+            try (var conversation = OpenAiConversation.create(store.settings.snapshot(), registry, () -> true)) {
                 assertEquals("ok", conversation.reply("local temperature check"));
             }
             assertEquals(0.6, requests.getLast().path("temperature").asDouble(), 0.0);
@@ -369,7 +369,7 @@ public class ChatPreferencesPanelTest {
                 panel.get().applyChanges();
             });
             assertEquals(2, requests.size());
-            try (var conversation = new OpenAiConversation(store.settings.snapshot(), registry, () -> true)) {
+            try (var conversation = OpenAiConversation.create(store.settings.snapshot(), registry, () -> true)) {
                 assertEquals("ok", conversation.reply("local temperature check"));
             }
             assertEquals(3, requests.size());

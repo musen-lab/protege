@@ -20,8 +20,8 @@ import java.awt.FlowLayout;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 
-/** Actual Protégé workspace tab; owns UI/session resources, never the window registry or ontology model. */
 public class OntologyChatTab extends OWLWorkspaceTab {
+
     private final ChatSettings settings;
     private final AtomicLong contextRevision = new AtomicLong();
     private final JLabel status = new JLabel();
@@ -39,7 +39,8 @@ public class OntologyChatTab extends OWLWorkspaceTab {
     public OntologyChatTab() { this(ChatSettings.application()); }
     OntologyChatTab(ChatSettings settings) { this.settings = settings; }
 
-    @Override public void initialise() {
+    @Override
+    public void initialise() {
         requireEdt();
         setLayout(new BorderLayout(6, 6));
         var controls = new JPanel(new FlowLayout(FlowLayout.LEADING));
@@ -94,7 +95,7 @@ public class OntologyChatTab extends OWLWorkspaceTab {
     }
 
     ChatConversation createConversation(ModelConnection connection, ToolRegistry registry, BooleanSupplier currentContext) {
-        return new OpenAiConversation(connection, registry, currentContext);
+        return OpenAiConversation.create(connection, registry, currentContext);
     }
 
     @Override public void dispose() {
