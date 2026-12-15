@@ -45,7 +45,7 @@ public class AiBundlesResolutionIT {
                 }
             }
             List<Bundle> consumers = new ArrayList<>();
-            for (String name : List.of("org.protege.ai.api", "org.protege.ai.core", "org.protege.ai.tools", "org.protege.ai.chat")) {
+            for (String name : List.of("org.protege.ai.api", "org.protege.ai.core", "org.protege.ai.kit")) {
                 assertNotNull("Missing packaged bundle: " + name, bundles.get(name));
                 consumers.add(bundles.get(name));
             }
@@ -55,15 +55,16 @@ public class AiBundlesResolutionIT {
             for (Bundle bundle : consumers) assertEquals(bundle.getSymbolicName(), Bundle.RESOLVED, bundle.getState());
 
             Bundle core = bundles.get("org.protege.ai.core");
-            Bundle tools = bundles.get("org.protege.ai.tools");
-            Bundle chat = bundles.get("org.protege.ai.chat");
+            Bundle kit = bundles.get("org.protege.ai.kit");
+            assertNull(bundles.get("org.protege.ai.tools"));
+            assertNull(bundles.get("org.protege.ai.chat"));
             assertLoadedFrom(core, "org.protege.ai.core.AgentToolRegistry");
-            assertLoadedFrom(tools, "org.protege.ai.tools.FindEntitiesTool");
-            assertLoadedFrom(chat, "org.protege.ai.chat.plugin.OntologyChatTab");
-            assertLoadedFrom(chat, "org.protege.ai.chat.plugin.preferences.ChatPreferencesPanel");
-            assertCoreSupplier(chat, core, "org.protege.ai.core");
-            assertCoreSupplier(chat, core, "com.fasterxml.jackson.core");
-            assertCoreSupplier(tools, core, "com.fasterxml.jackson.databind");
+            assertLoadedFrom(kit, "org.protege.ai.kit.tools.FindEntitiesTool");
+            assertLoadedFrom(kit, "org.protege.ai.kit.ui.chat.OntologyChatTab");
+            assertLoadedFrom(kit, "org.protege.ai.kit.ui.preferences.ModelConnectionPreferencesPanel");
+            assertCoreSupplier(kit, core, "org.protege.ai.core");
+            assertCoreSupplier(kit, core, "com.fasterxml.jackson.core");
+            assertCoreSupplier(kit, core, "com.fasterxml.jackson.databind");
             for (Bundle bundle : bundles.values()) assertNotEquals("Must not activate " + bundle.getSymbolicName(), Bundle.ACTIVE, bundle.getState());
         } finally {
             framework.stop();
