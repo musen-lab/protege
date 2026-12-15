@@ -8,6 +8,9 @@ import org.protege.ai.kit.ui.preferences.ModelConnectionPreferencesPanel;
 import org.protege.ai.kit.settings.ModelConnectionSettings;
 import org.protege.ai.core.AgentToolServices;
 import org.protege.editor.core.ui.preferences.PreferencesDialogPanel;
+import org.protege.editor.core.ui.util.ComponentFactory;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.protege.editor.owl.model.OWLModelManager;
 import org.protege.editor.owl.model.event.EventType;
 import org.protege.editor.owl.model.event.OWLModelManagerListener;
@@ -18,34 +21,85 @@ import javax.swing.*;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 
 public class OntologyChatTab extends OWLWorkspaceTab {
 
+    private static final Logger logger = LoggerFactory.getLogger(OntologyChatTab.class);
     private final ModelConnectionSettings settings;
     private final AtomicLong contextRevision = new AtomicLong();
-    private final JLabel status = new JLabel();
-    private final JPanel content = new JPanel(new BorderLayout());
+    private final AtomicBoolean initialisationRequested = new AtomicBoolean();
+    private final AtomicBoolean disposed = new AtomicBoolean();
+
+    private JLabel status;
+    private JPanel content;
+    private boolean ready;
+    private boolean modelListenerAdded;
+    private boolean axiomListenerAdded;
+    private boolean settingsListenerAdded;
     private final Runnable settingsChanged = () -> invalidate("Connection settings changed; conversation cleared.");
     private final OWLModelManagerListener modelChanged = event -> {
-        if (event.getType() == EventType.ACTIVE_ONTOLOGY_CHANGED || event.getType() == EventType.ONTOLOGY_RELOADED
-                || event.getType() == EventType.ONTOLOGY_LOADED) invalidate("Ontology changed; conversation cleared.");
+        if (event.getType() == EventType.ACTIVE_ONTOLOGY_CHANGED
+                || event.getType() == EventType.ONTOLOGY_RELOADED
+                || event.getType() == EventType.ONTOLOGY_LOADED)
+            invalidate("Ontology changed; conversation cleared.");
     };
-    private final OWLOntologyChangeListener axiomsChanged = changes -> invalidate("Ontology contents changed; conversation cleared.");
+    private final OWLOntologyChangeListener axiomsChanged = changes ->
+            invalidate("Ontology contents changed; conversation cleared.");
     private OWLModelManager modelManager;
     private OntologyChatPanel chat;
-    private volatile boolean disposed;
 
     public OntologyChatTab() { this(ModelConnectionSettings.application()); }
     OntologyChatTab(ModelConnectionSettings settings) { this.settings = settings; }
 
     @Override
     public void initialise() {
+        if (disposed.get() || !initialisationRequested.compareAndSet(false, true)) return;
+        if (SwingUtilities.isEventDispatchThread()) {
+            initialiseOnEdt();
+        } else {
+            SwingUtilities.invokeLater(() -> {
+                if (disposed.get()) return;
+                try {
+                    initialiseOnEdt();
+                } catch (Exception e) {
+                    logger.error("An error occurred whilst initialising chat tab '{}' ({}).", getLabel(), getId(), e);
+                    if (disposed.get()) return; // A close during setup wins over deferred error presentation.
+                    removeAll();
+                    setLayout(new BorderLayout());
+                    add(ComponentFactory.createExceptionComponent(e.getMessage(), e, null), BorderLayout.CENTER);
+                    revalidate(); repaint();
+                }
+            });
+        }
+    }
+
+    private void initialiseOnEdt() {
         requireEdt();
+        if (disposed.get()) return;
+        try {
+            assembleOnEdt();
+        } catch (RuntimeException e) {
+            contextRevision.incrementAndGet();
+            try {
+                disposeOnEdt();
+            }
+            catch (RuntimeException cleanupFailure) {
+                e.addSuppressed(cleanupFailure);
+            }
+            throw e;
+        }
+    }
+
+    private void assembleOnEdt() {
+        status = new JLabel("Loading chat…");
+        content = new JPanel(new BorderLayout());
         setLayout(new BorderLayout(6, 6));
         var controls = new JPanel(new FlowLayout(FlowLayout.LEADING));
         var preferences = new JButton("Connection preferences…");
-        preferences.addActionListener(event -> PreferencesDialogPanel.showPreferencesDialog(ModelConnectionPreferencesPanel.LABEL, getOWLEditorKit()));
+        preferences.addActionListener(event ->
+                PreferencesDialogPanel.showPreferencesDialog(ModelConnectionPreferencesPanel.LABEL, getOWLEditorKit()));
         controls.add(preferences); controls.add(status);
         add(controls, BorderLayout.NORTH); add(content, BorderLayout.CENTER);
         var notice = new JTextArea("Send transmits conversation and registered tool results to your configured endpoint. "
@@ -53,10 +107,15 @@ public class OntologyChatTab extends OWLWorkspaceTab {
         notice.setEditable(false); notice.setLineWrap(true); notice.setWrapStyleWord(true); notice.setOpaque(false);
         add(notice, BorderLayout.SOUTH);
         modelManager = getOWLModelManager();
+        modelListenerAdded = true;
         modelManager.addListener(modelChanged);
+        axiomListenerAdded = true;
         modelManager.addOntologyChangeListener(axiomsChanged);
+        settingsListenerAdded = true;
         settings.addListener(settingsChanged);
-        rebuild("New conversation.");
+        ready = true;
+        if (disposed.get()) disposeOnEdt();
+        else rebuild("New conversation.");
     }
 
     private void invalidate(String reason) {
@@ -67,7 +126,7 @@ public class OntologyChatTab extends OWLWorkspaceTab {
 
     private void rebuild(String reason) {
         requireEdt();
-        if (disposed) return;
+        if (disposed.get() || !ready) return;
         if (chat != null) chat.close();
         chat = null;
         content.removeAll();
@@ -81,8 +140,11 @@ public class OntologyChatTab extends OWLWorkspaceTab {
                 long context = contextRevision.get();
                 long configuration = settings.revision();
                 chat = new OntologyChatPanel(guard -> createConversation(connection, registry,
-                        () -> guard.getAsBoolean() && !disposed && contextRevision.get() == context
-                                && settings.revision() == configuration && modelManager.getActiveOntology() == ontology));
+                        () -> guard.getAsBoolean()
+                                && !disposed.get()
+                                && contextRevision.get() == context
+                                && settings.revision() == configuration
+                                && modelManager.getActiveOntology() == ontology));
                 content.add(chat, BorderLayout.CENTER);
                 status.setText(reason);
             }
@@ -99,19 +161,52 @@ public class OntologyChatTab extends OWLWorkspaceTab {
     }
 
     @Override public void dispose() {
+        if (!disposed.compareAndSet(false, true)) return;
+        contextRevision.incrementAndGet(); // Cancel guards before any deferred EDT cleanup.
+        if (SwingUtilities.isEventDispatchThread()) disposeOnEdt();
+        else SwingUtilities.invokeLater(() -> {
+            try { disposeOnEdt(); }
+            catch (Exception e) {
+                logger.error("An error occurred whilst disposing chat tab '{}' ({}).", getLabel(), getId(), e);
+            }
+        });
+    }
+
+    private void disposeOnEdt() {
         requireEdt();
-        if (disposed) return;
-        disposed = true; contextRevision.incrementAndGet();
-        settings.removeListener(settingsChanged);
-        if (modelManager != null) {
-            modelManager.removeListener(modelChanged);
-            modelManager.removeOntologyChangeListener(axiomsChanged);
+        ready = false;
+        try {
+            if (settingsListenerAdded) {
+                settingsListenerAdded = false;
+                settings.removeListener(settingsChanged);
+            }
+        } finally {
+            try {
+                if (modelListenerAdded) {
+                    modelListenerAdded = false;
+                    modelManager.removeListener(modelChanged);
+                }
+            } finally {
+                try {
+                    if (axiomListenerAdded) {
+                        axiomListenerAdded = false;
+                        modelManager.removeOntologyChangeListener(axiomsChanged);
+                    }
+                } finally {
+                    try { if (chat != null) chat.close(); }
+                    finally {
+                        chat = null;
+                        if (content != null) content.removeAll();
+                        if (status != null) status.setText("Closed");
+                    }
+                }
+            }
         }
-        if (chat != null) chat.close();
-        chat = null; content.removeAll(); status.setText("Closed");
     }
 
     private static void requireEdt() {
-        if (!SwingUtilities.isEventDispatchThread()) throw new IllegalStateException("Chat tab must run on the event dispatch thread");
+        if (!SwingUtilities.isEventDispatchThread()) {
+            throw new IllegalStateException("Chat tab must run on the event dispatch thread");
+        }
     }
 }

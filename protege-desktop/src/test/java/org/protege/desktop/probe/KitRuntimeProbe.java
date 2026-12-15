@@ -73,10 +73,11 @@ public final class KitRuntimeProbe {
                     if (contribution instanceof PreferencesPanel panel) SwingUtilities.invokeAndWait(() -> dispose(panel));
                     if (contribution instanceof WorkspaceTab tab) SwingUtilities.invokeAndWait(() -> dispose(tab));
                 }
+                NativeTabLifecycleProbe.run(memory, context.getProperty("test.model.endpoint"));
                 verifySettings(memory, consumerBundle);
                 verifyNativePlugins(memory, tabs.getFirst(), preferences.getFirst());
                 verifyRegisteredTools();
-                return "5 contributions; native saved-tab identity; shared exported settings consumer; 3 registered tools executed";
+                return "5 contributions; real saved-tab restore/menu/initialise/select/close and startup-lock regression; shared exported settings consumer; 3 registered tools executed";
             } finally { context.ungetService(reference); }
         } finally {
             PluginUtilities.getInstance().dispose();
@@ -94,11 +95,12 @@ public final class KitRuntimeProbe {
         require(memory.nodes.containsKey("org.protege.ai.chat/connection"), "Original preferences identity retained");
         require(settings.values().timeoutSeconds() == 30 && settings.values().temperature() == null, "Existing public defaults");
         var options = new ModelConnectionOptions("http://127.0.0.1:9/v1/chat/completions", "local-only", 30, null);
+        long originalRevision = settings.revision();
         var events = new AtomicInteger();
         var applyingThread = Thread.currentThread();
         Runnable changed = () -> {
             require(Thread.currentThread() == applyingThread, "Callbacks run on applying thread");
-            require(settings.revision() == events.get() + 1, "Publish revision before notification");
+            require(settings.revision() == originalRevision + events.get() + 1, "Publish revision before notification");
             require(settings.snapshot().model().equals("local-only"), "Publish snapshot before notification");
             events.incrementAndGet();
         };

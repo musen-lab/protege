@@ -84,6 +84,14 @@ public class AiBundlesResolutionIT {
         properties.put(Constants.FRAMEWORK_STORAGE, Files.createTempDirectory(storageParent, "framework-").toString());
         // Do not let a missing fixture import silently fall back to Maven's duplicate application classes.
         properties.put("felix.bootdelegation.implicit", "false");
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            requests.incrementAndGet();
+            exchange.sendResponseHeaders(500, -1); exchange.close();
+        });
+        server.start();
+        properties.put("test.model.endpoint", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1");
         var framework = new FrameworkFactory().newFramework(properties);
         // The headless host supplies JDK look-and-feel delegates, not private application/test classes.
         Object previousSwingLoader = javax.swing.UIManager.getDefaults().get("ClassLoader");
@@ -132,14 +140,20 @@ public class AiBundlesResolutionIT {
                     "org.protege.ai.kit.settings,org.protege.ai.kit.model",
                     "org/protege/desktop/consumer/SettingsConsumer.class");
             Bundle probe = installTestBundle(context, "test.kit.probe",
-                    "javax.swing,org.osgi.framework,org.eclipse.core.runtime;registry=\"split\",org.protege.ai.api,org.protege.ai.core,"
+                    "javax.swing,javax.swing.plaf,org.osgi.framework,org.eclipse.core.runtime;registry=\"split\",org.protege.ai.api,org.protege.ai.core,"
                             + "org.protege.ai.core.plugin,org.protege.ai.kit.settings,org.protege.ai.kit.model,"
                             + "org.protege.editor.core.editorkit,org.protege.editor.core.plugin,org.protege.editor.core.prefs,org.protege.editor.core.ui.preferences,"
+                            + "org.protege.editor.core,org.protege.editor.core.ui.tabbedpane,"
+                            + "org.protege.editor.core.ui.action,org.protege.editor.core.ui.workspace.tabs,"
                             + "org.protege.editor.core.ui.workspace,org.protege.editor.owl,org.protege.editor.owl.model,"
+                            + "org.protege.editor.owl.model.event,org.protege.editor.owl.model.selection,org.protege.editor.owl.ui,"
                             + "org.semanticweb.owlapi.apibinding,org.semanticweb.owlapi.model,org.semanticweb.owlapi.model.parameters,"
                             + "com.fasterxml.jackson.databind,com.fasterxml.jackson.databind.json,com.fasterxml.jackson.core",
                     "org/protege/desktop/probe/KitRuntimeProbe.class",
-                    "org/protege/desktop/probe/KitRuntimeProbe$MemoryPreferencesManager.class");
+                    "org/protege/desktop/probe/KitRuntimeProbe$MemoryPreferencesManager.class",
+                    "org/protege/desktop/probe/NativeTabLifecycleProbe.class",
+                    "org/protege/desktop/probe/NativeTabLifecycleProbe$NativeWorkspace.class",
+                    "org/protege/desktop/probe/NativeTabLifecycleProbe$NativeTabsMenu.class");
             assertTrue("External consumers must resolve against real exports", resolver.resolveBundles(List.of(consumer, probe)));
             consumer.start(); probe.start();
             assertCoreSupplier(probe, core, "com.fasterxml.jackson.databind");
@@ -158,12 +172,15 @@ public class AiBundlesResolutionIT {
                         .invoke(null, probe.getBundleContext(), consumer);
             } finally { Thread.currentThread().setContextClassLoader(previousLoader); }
             assertTrue(String.valueOf(result), String.valueOf(result).startsWith("5 contributions"));
+            assertEquals("No model requests during native restore, menu add, close, reopen or settings apply", 0, requests.get());
+            System.out.println("Packaged lifecycle proof: " + result + "; provider requests=" + requests.get());
             for (String name : List.of("org.protege.editor.core.application", "org.protege.editor.owl", "org.protege.launcher")) {
                 if (bundles.containsKey(name)) assertNotEquals("Never launch GUI activator " + name, Bundle.ACTIVE, bundles.get(name).getState());
             }
         } finally {
             if (previousSwingLoader == null) javax.swing.UIManager.getDefaults().remove("ClassLoader");
             else javax.swing.UIManager.getDefaults().put("ClassLoader", previousSwingLoader);
+            server.stop(0);
             framework.stop();
             assertNotEquals("Isolated framework must stop", FrameworkEvent.WAIT_TIMEDOUT, framework.waitForStop(10_000).getType());
         }
