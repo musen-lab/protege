@@ -85,5 +85,6 @@ late replies and further tool calls from an old context; cancellation cannot und
 data already sent. Ontology edits are not an atomic snapshot with a background
 read: an edit can race a query, and invalidated/error responses should be retried
 in the new conversation. Results remain asserted ontology facts, not inferred
-hierarchy. Full desktop packaging and static bundle checks are separate from a
-live OSGi/UI startup test.
+hierarchy. Desktop integration tests resolve the packaged graph, activate headless
+infrastructure and AI bundles, and instantiate native contributions through the real
+registry. This is not proof of live macOS appearance or a launched GUI application.

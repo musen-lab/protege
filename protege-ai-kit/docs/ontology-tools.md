@@ -97,4 +97,6 @@ Tests use in-memory ontologies, not external services. They cover label collisio
 punning, all entity types/labels, identifier conventions, import scope/missing imports,
 active-ontology changes, no truncation, named asserted-only hierarchy, duplicate edges,
 invalid/missing inputs, read-only behavior, public input-schema/codec integration and
-the three descriptor factories. Build packaging is not proof of a launched OSGi session.
+the three descriptor factories. Desktop integration additionally exercises the real
+packaged registry and tool lookup/execution in an isolated Felix framework; it does
+not launch the GUI application.

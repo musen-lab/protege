@@ -104,7 +104,7 @@
 	
 	<build>
 		<plugins>
-            <!-- Resolve packaged consumers after assembly, without starting application bundles. -->
+            <!-- Verify packaged AI consumers and native registration headlessly, without launching GUI activators. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-failsafe-plugin</artifactId>

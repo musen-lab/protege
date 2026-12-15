@@ -72,3 +72,25 @@ remain valid without duplicate registrations or platform migrations. Tool extens
 IDs move to `org.protege.ai.kit.*`; tool capability names remain unchanged. Java
 consumers must update old tool imports to `org.protege.ai.kit.tools` and old artifact
 or Require-Bundle coordinates to the kit.
+
+## Deterministic verification
+
+With JDK 25 and Maven 3.8.1 or newer:
+
+```sh
+mvn -pl protege-desktop,protege-ai-example -am clean verify \
+  '-Dtest=org.protege.ai.**' -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dit.test=AiBundlesResolutionIT -Dfailsafe.failIfNoSpecifiedTests=false \
+  -Djava.awt.headless=true
+```
+
+This runs every current API/core/kit/example test and the desktop packaged-consumer
+checks, while not selecting unrelated editor suites that contact external services.
+Kit tests use in-memory ontologies/models or loopback HTTP, never a live provider.
+The desktop test verifies all four distribution directories and three zip archives,
+real transitive Felix resolution, headless infrastructure/AI bundle activation,
+all five native registrations, saved-tab compatibility and a separate third-party
+bundle importing only settings/model. GUI editor/OWL/launcher activators are not
+started. Test preferences are in memory; developer preferences are never changed.
+The headless editor fixture bypasses the UI-heavy editor constructor only; actual
+factory/registry/processor/codec execution uses packaged classes and classloaders.
