@@ -11,8 +11,6 @@ import dev.langchain4j.service.tool.ToolExecutor;
 import org.junit.Test;
 import org.protege.ai.api.AgentToolResult;
 import org.protege.ai.api.ErrorCode;
-import org.protege.ai.core.ToolJsonCodec;
-import org.protege.ai.core.ToolJsonConfiguration;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -54,11 +52,8 @@ public class InjectedToolsSessionTest {
         model.steps.add(request -> { assertEquals("custom-result", result(request).text()); return AiMessage.from("injected result"); });
         model.steps.add(request -> call("addedLater"));
         model.steps.add(request -> {
-            var json = ToolJsonConfiguration.createJsonMapper();
-            var codec = new ToolJsonCodec(json.reader(), json.writer());
-            String expected = codec.serialize(AgentToolResult.failed(ErrorCode.NOT_FOUND.name(), "The requested tool is unknown."));
-            try { assertEquals(json.readTree(expected), json.readTree(result(request).text())); }
-            catch (Exception e) { throw new AssertionError(e); }
+            String expected = AgentToolResult.failed(ErrorCode.NOT_FOUND.name(), "The requested tool is unknown").asText();
+            assertEquals(expected, result(request).text());
             return AiMessage.from("Not registered in this session");
         });
         try (var session = new OntologyChatSession(model, bindings, () -> true)) {

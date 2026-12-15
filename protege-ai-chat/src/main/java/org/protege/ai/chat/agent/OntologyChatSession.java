@@ -11,6 +11,8 @@ import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.service.AiServices;
 import dev.langchain4j.service.tool.ToolExecutor;
+import org.protege.ai.api.AgentToolResult;
+import org.protege.ai.api.ErrorCode;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -21,12 +23,10 @@ import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 
 public final class OntologyChatSession implements ChatConversation {
+
     public interface Assistant {
         String chat(String message);
     }
-
-    // Fixed safe unknown-name response; no request data or generic DTO/codec assembly is involved.
-    private static final String UNKNOWN_TOOL_RESULT = "{\"status\":\"NOT_FOUND\",\"message\":\"The requested tool is unknown.\"}";
 
     private final MessageWindowChatMemory memory;
     private final Assistant assistant;
@@ -56,7 +56,8 @@ public final class OntologyChatSession implements ChatConversation {
                 .beforeToolExecution(ignored -> checkCurrent())
                 .afterToolExecution(ignored -> checkCurrent())
                 .maxToolCallingRoundTrips(8)
-                .hallucinatedToolNameStrategy(request -> ToolExecutionResultMessage.from(request, UNKNOWN_TOOL_RESULT))
+                .hallucinatedToolNameStrategy(request -> ToolExecutionResultMessage.from(
+                        request, AgentToolResult.failed(ErrorCode.NOT_FOUND.name(), "The requested tool is unknown").asText()))
                 .build();
     }
 

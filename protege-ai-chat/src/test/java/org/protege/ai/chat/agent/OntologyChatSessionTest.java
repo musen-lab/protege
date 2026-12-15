@@ -11,6 +11,8 @@ import org.eclipse.core.runtime.IExtension;
 import org.junit.Before;
 import org.junit.Test;
 import org.protege.ai.api.AgentTool;
+import org.protege.ai.api.AgentToolResult;
+import org.protege.ai.api.ErrorCode;
 import org.protege.ai.core.AgentToolRegistry;
 import org.protege.ai.core.AgentToolInputContractFactory;
 import org.protege.ai.core.AgentToolInputProcessor;
@@ -129,7 +131,7 @@ public class OntologyChatSessionTest {
             return call("deleteOntology", "{}");
         });
         model.add(request -> {
-            assertEquals("NOT_FOUND", jsonRead(lastTool(request).text(), "status"));
+            assertEquals(AgentToolResult.failed(ErrorCode.NOT_FOUND.name(), "The requested tool is unknown").asText(), lastTool(request).text());
             return AiMessage.from("Please provide a full class IRI; deletion is unavailable.");
         });
         var before = ontology.getAxioms();
