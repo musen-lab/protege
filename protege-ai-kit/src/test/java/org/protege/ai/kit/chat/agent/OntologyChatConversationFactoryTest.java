@@ -3,7 +3,7 @@ package org.protege.ai.kit.chat.agent;
 import org.junit.Test;
 import org.protege.ai.api.ToolRegistry;
 import org.protege.ai.kit.model.ModelConnection;
-import org.protege.ai.kit.connection.openai.OpenAiModelClient;
+import org.protege.ai.kit.langchain.client.OpenAiModelClient;
 import org.protege.ai.kit.chat.LocalModelServer;
 
 import java.lang.reflect.Modifier;
@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
 
-public class OpenAiConversationFactoryTest {
+public class OntologyChatConversationFactoryTest {
     private static ToolRegistry emptyRegistry() {
         var registry = mock(ToolRegistry.class);
         when(registry.listTools()).thenReturn(List.of());
@@ -26,12 +26,12 @@ public class OpenAiConversationFactoryTest {
     }
 
     @Test public void constructorIsPrivateAndFactoryOwnsPreparedResourcesWithoutAnEagerRequest() throws Exception {
-        assertEquals(0, OpenAiConversation.class.getConstructors().length);
-        assertTrue(Arrays.stream(OpenAiConversation.class.getDeclaredConstructors()).allMatch(c -> Modifier.isPrivate(c.getModifiers())));
+        assertEquals(0, OntologyChatConversation.class.getConstructors().length);
+        assertTrue(Arrays.stream(OntologyChatConversation.class.getDeclaredConstructors()).allMatch(c -> Modifier.isPrivate(c.getModifiers())));
         try (var server = new LocalModelServer()) {
             var client = new OpenAiModelClient(connection(server));
             var registry = emptyRegistry();
-            var conversation = OpenAiConversation.create(client, registry, () -> true);
+            var conversation = OntologyChatConversation.create(client, registry, () -> true);
             try {
                 assertFalse(client.isClosed()); assertTrue(server.requests.isEmpty());
                 assertEquals(server.text, conversation.reply("one actual prompt"));
@@ -53,7 +53,7 @@ public class OpenAiConversationFactoryTest {
                 when(registry.listTools()).thenThrow(failure);
                 var client = new OpenAiModelClient(connection(server));
                 try {
-                    var thrown = assertThrows(failure.getClass(), () -> OpenAiConversation.create(client, registry, () -> true));
+                    var thrown = assertThrows(failure.getClass(), () -> OntologyChatConversation.create(client, registry, () -> true));
                     assertSame(failure, thrown); assertTrue(client.isClosed()); assertTrue(server.requests.isEmpty());
                 } finally { client.close(); }
             }
@@ -63,16 +63,16 @@ public class OpenAiConversationFactoryTest {
     @Test public void factoryRejectsInvalidPreparedStateAndRequiredInputsWithoutLeakingResources() throws Exception {
         try (var server = new LocalModelServer()) {
             var registry = emptyRegistry(); var config = connection(server);
-            assertThrows(NullPointerException.class, () -> OpenAiConversation.create((ModelConnection) null, registry, () -> true));
-            assertThrows(NullPointerException.class, () -> OpenAiConversation.create(config, registry, null));
+            assertThrows(NullPointerException.class, () -> OntologyChatConversation.create((ModelConnection) null, registry, () -> true));
+            assertThrows(NullPointerException.class, () -> OntologyChatConversation.create(config, registry, null));
             var missingRegistry = new OpenAiModelClient(config);
-            try { assertThrows(NullPointerException.class, () -> OpenAiConversation.create(missingRegistry, null, () -> true)); assertTrue(missingRegistry.isClosed()); }
+            try { assertThrows(NullPointerException.class, () -> OntologyChatConversation.create(missingRegistry, null, () -> true)); assertTrue(missingRegistry.isClosed()); }
             finally { missingRegistry.close(); }
             var missingGuard = new OpenAiModelClient(config);
-            try { assertThrows(NullPointerException.class, () -> OpenAiConversation.create(missingGuard, registry, null)); assertTrue(missingGuard.isClosed()); }
+            try { assertThrows(NullPointerException.class, () -> OntologyChatConversation.create(missingGuard, registry, null)); assertTrue(missingGuard.isClosed()); }
             finally { missingGuard.close(); }
             var closed = new OpenAiModelClient(config); closed.close();
-            assertThrows(IllegalStateException.class, () -> OpenAiConversation.create(closed, registry, () -> true));
+            assertThrows(IllegalStateException.class, () -> OntologyChatConversation.create(closed, registry, () -> true));
             assertTrue(server.requests.isEmpty());
         }
     }
@@ -80,8 +80,8 @@ public class OpenAiConversationFactoryTest {
     @Test public void separatePublicFactoryCallsRetainIndependentGuardsMemoryAndLifetimes() throws Exception {
         try (var server = new LocalModelServer()) {
             var current = new AtomicBoolean(true); var registry = emptyRegistry(); var config = connection(server);
-            try (var first = OpenAiConversation.create(config, registry, current::get);
-                 var second = OpenAiConversation.create(config, registry, () -> true)) {
+            try (var first = OntologyChatConversation.create(config, registry, current::get);
+                 var second = OntologyChatConversation.create(config, registry, () -> true)) {
                 assertTrue(server.requests.isEmpty());
                 first.reply("private first conversation");
                 current.set(false);

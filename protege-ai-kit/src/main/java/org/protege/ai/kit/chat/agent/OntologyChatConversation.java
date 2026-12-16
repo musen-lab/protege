@@ -4,8 +4,8 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import org.protege.ai.api.ToolRegistry;
 import org.protege.ai.core.*;
 import org.protege.ai.kit.model.ModelConnection;
-import org.protege.ai.kit.connection.openai.OpenAiModelClient;
-import org.protege.ai.kit.shared.LangChainToolAdapter;
+import org.protege.ai.kit.langchain.client.OpenAiModelClient;
+import org.protege.ai.kit.langchain.adapter.LangChainToolAdapter;
 
 import javax.annotation.Nonnull;
 import java.util.Objects;
@@ -14,7 +14,7 @@ import java.util.function.BooleanSupplier;
 
 import static com.google.common.base.Preconditions.checkNotNull;
 
-public final class OpenAiConversation implements ChatConversation {
+public final class OntologyChatConversation implements ChatConversation {
 
     private final OpenAiModelClient client;
     private final OntologyChatSession session;
@@ -22,7 +22,7 @@ public final class OpenAiConversation implements ChatConversation {
 
     private static final JsonMapper mapper = ToolJsonConfiguration.createJsonMapper();
 
-    private OpenAiConversation(@Nonnull OpenAiModelClient client,
+    private OntologyChatConversation(@Nonnull OpenAiModelClient client,
                                @Nonnull OntologyChatSession session,
                                @Nonnull AtomicBoolean closed) {
         this.client = checkNotNull(client);
@@ -30,14 +30,14 @@ public final class OpenAiConversation implements ChatConversation {
         this.closed = checkNotNull(closed);
     }
 
-    public static OpenAiConversation create(@Nonnull ModelConnection connection,
+    public static OntologyChatConversation create(@Nonnull ModelConnection connection,
                                             @Nonnull ToolRegistry registry,
                                             @Nonnull BooleanSupplier currentContext) {
         var client = new OpenAiModelClient(connection);
         return create(client, registry, currentContext);
     }
 
-    static OpenAiConversation create(OpenAiModelClient client, ToolRegistry registry, BooleanSupplier currentContext) {
+    static OntologyChatConversation create(OpenAiModelClient client, ToolRegistry registry, BooleanSupplier currentContext) {
         Objects.requireNonNull(client);
         var closed = new AtomicBoolean();
         OntologyChatSession session = null;
@@ -54,7 +54,7 @@ public final class OpenAiConversation implements ChatConversation {
                     new AgentToolExecutor(inputProcessor));
             var tools = toolAdapter.adapt(registry);
             session = new OntologyChatSession(client.model(), tools, current);
-            return new OpenAiConversation(client, session, closed);
+            return new OntologyChatConversation(client, session, closed);
         } catch (RuntimeException | Error e) {
             closed.set(true);
             if (session != null) {

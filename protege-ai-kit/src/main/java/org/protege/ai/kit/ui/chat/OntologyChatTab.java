@@ -3,7 +3,7 @@ package org.protege.ai.kit.ui.chat;
 import org.protege.ai.kit.chat.agent.ChatConversation;
 import org.protege.ai.api.ToolRegistry;
 import org.protege.ai.kit.model.ModelConnection;
-import org.protege.ai.kit.chat.agent.OpenAiConversation;
+import org.protege.ai.kit.chat.agent.OntologyChatConversation;
 import org.protege.ai.kit.ui.preferences.ModelConnectionPreferencesPanel;
 import org.protege.ai.kit.settings.ModelConnectionSettings;
 import org.protege.ai.core.AgentToolServices;
@@ -157,7 +157,7 @@ public class OntologyChatTab extends OWLWorkspaceTab {
     }
 
     ChatConversation createConversation(ModelConnection connection, ToolRegistry registry, BooleanSupplier currentContext) {
-        return OpenAiConversation.create(connection, registry, currentContext);
+        return OntologyChatConversation.create(connection, registry, currentContext);
     }
 
     @Override public void dispose() {

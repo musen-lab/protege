@@ -1,4 +1,4 @@
-package org.protege.ai.kit.shared;
+package org.protege.ai.kit.langchain.adapter;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.agent.tool.ToolSpecification;
@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
+/** Adapts registered Protégé tools to LangChain4j bindings without taking ownership of the registry or tools. */
 public final class LangChainToolAdapter {
 
     private final AgentToolInputContractFactory contracts;

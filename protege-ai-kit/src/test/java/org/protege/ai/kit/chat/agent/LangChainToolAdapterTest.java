@@ -16,7 +16,7 @@ import org.protege.ai.core.AgentToolInputContractFactory;
 import org.protege.ai.core.AgentToolInputProcessor;
 import org.protege.ai.core.ToolJsonCodec;
 import org.protege.ai.core.ToolJsonConfiguration;
-import org.protege.ai.kit.shared.LangChainToolAdapter;
+import org.protege.ai.kit.langchain.adapter.LangChainToolAdapter;
 
 import java.util.List;
 import java.util.Optional;

@@ -1,12 +1,13 @@
-package org.protege.ai.kit.connection.openai;
+package org.protege.ai.kit.ui.preferences;
 
 import org.protege.ai.kit.model.ModelConnection;
+import org.protege.ai.kit.langchain.client.OpenAiModelClient;
 
 import java.util.concurrent.CancellationException;
 
 /** Explicit one-request probe. Has no tool registry, ontology, conversation memory or preferences dependency. */
-public final class OpenAiConnectionTester {
-    private OpenAiConnectionTester() {}
+public final class ModelConnectionTester {
+    private ModelConnectionTester() {}
 
     public static void test(ModelConnection connection) {
         checkInterrupted();

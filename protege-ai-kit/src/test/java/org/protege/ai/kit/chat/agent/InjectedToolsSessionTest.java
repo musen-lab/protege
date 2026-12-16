@@ -221,7 +221,11 @@ public class InjectedToolsSessionTest {
                     };
                 }
                 model.steps.add(request -> AiMessage.from("fresh"));
-                return new OntologyChatSession(model, Map.of(), guard);
+                var session = new OntologyChatSession(model, Map.of(), guard);
+                return new ChatConversation() {
+                    @Override public String reply(String message) { return session.reply(message); }
+                    @Override public void close() { session.close(); }
+                };
             }, update -> {
                 assertTrue(SwingUtilities.isEventDispatchThread()); updates.add(update);
                 if (update.kind() == ChatController.Kind.ASSISTANT && update.text().equals("fresh")) fresh.countDown();

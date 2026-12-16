@@ -4,7 +4,6 @@ import com.google.common.html.HtmlEscapers;
 import org.protege.ai.kit.model.ModelConnection;
 import org.protege.ai.kit.settings.ModelConnectionSettings;
 import org.protege.ai.kit.settings.ModelConnectionOptions;
-import org.protege.ai.kit.connection.openai.OpenAiConnectionTester;
 import org.protege.editor.core.ui.preferences.PreferencesPanel;
 
 import javax.swing.*;
@@ -24,8 +23,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Consumer;
 
-/** Native Preferences plugin. Edits remain a draft until the host calls applyChanges(). */
 public final class ModelConnectionPreferencesPanel extends PreferencesPanel {
+
     public static final String LABEL = "AI model settings";
     private final ModelConnectionSettings settings;
     private final Consumer<String> errors;
@@ -49,10 +48,14 @@ public final class ModelConnectionPreferencesPanel extends PreferencesPanel {
     private boolean dirty;
     private boolean disposed;
 
-    public ModelConnectionPreferencesPanel() { this(ModelConnectionSettings.application(), null); }
-    ModelConnectionPreferencesPanel(ModelConnectionSettings settings, Consumer<String> errors) {
-        this(settings, errors, OpenAiConnectionTester::test);
+    public ModelConnectionPreferencesPanel() {
+        this(ModelConnectionSettings.application(), null);
     }
+
+    ModelConnectionPreferencesPanel(ModelConnectionSettings settings, Consumer<String> errors) {
+        this(settings, errors, ModelConnectionTester::test);
+    }
+
     ModelConnectionPreferencesPanel(ModelConnectionSettings settings, Consumer<String> errors, Consumer<ModelConnection> connectionTester) {
         this.settings = settings;
         this.errors = errors == null ? message -> JOptionPane.showMessageDialog(this, message, LABEL, JOptionPane.ERROR_MESSAGE) : errors;

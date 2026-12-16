@@ -25,7 +25,7 @@ import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
 
 /** Loopback only: validates actual client wire configuration without a provider/account. */
-public class OpenAiConversationTest {
+public class OntologyChatConversationTest {
     @Test public void validatesConfigurationWithoutNetworkOrSecretDiagnostics() {
         for (String endpoint : List.of("", "file:///tmp/model", "https://u:secret@host/v1", "https://host/v1?key=secret",
                 "https://host/v1#secret", "http://localhost:65536/v1", "v1/chat/completions", "http:/localhost/v1",
@@ -97,7 +97,7 @@ public class OpenAiConversationTest {
             for (var entry : cases) {
                 int previous = paths.size();
                 var connection = new ModelConnection(origin + entry.inputPath(), "local-model", 5, null, null);
-                try (var conversation = OpenAiConversation.create(connection, registry, () -> true)) {
+                try (var conversation = OntologyChatConversation.create(connection, registry, () -> true)) {
                     assertEquals("Client creation must not send a request", previous, paths.size());
                     assertEquals("ok", conversation.reply("local path check"));
                 }
@@ -129,7 +129,7 @@ public class OpenAiConversationTest {
         var registry = mock(ToolRegistry.class);
         when(registry.listTools()).thenReturn(List.of());
         var config = new ModelConnection("http://127.0.0.1:" + server.getAddress().getPort() + "/v1", "local", 1, null, null);
-        try (var conversation = OpenAiConversation.create(config, registry, () -> true)) {
+        try (var conversation = OntologyChatConversation.create(config, registry, () -> true)) {
             assertEquals(0, count.get());
             assertThrows(RuntimeException.class, () -> conversation.reply("local timeout test"));
             assertEquals(1, count.get());
@@ -173,7 +173,7 @@ public class OpenAiConversationTest {
         try {
             var connection = new ModelConnection(endpoint, "local-test-model", 5, 0.2, null);
             var current = new AtomicBoolean(true);
-            try (var conversation = OpenAiConversation.create(connection, registry, current::get)) {
+            try (var conversation = OntologyChatConversation.create(connection, registry, current::get)) {
                 assertEquals(0, count.get()); // Building a client/session must not contact it.
                 assertTrue(conversation.reply("Find Shared").contains("https://example.org/Shared"));
                 assertEquals(2, count.get());
@@ -188,7 +188,7 @@ public class OpenAiConversationTest {
                 assertEquals(2, count.get());
             }
             var authenticated = new ModelConnection(endpoint, "local-test-model", 5, null, "synthetic-session-only".toCharArray());
-            try (var conversation = OpenAiConversation.create(authenticated, registry, () -> true)) {
+            try (var conversation = OntologyChatConversation.create(authenticated, registry, () -> true)) {
                 conversation.reply("hello");
                 assertTrue(authorized.getLast());
                 assertFalse(requests.getLast().has("temperature"));

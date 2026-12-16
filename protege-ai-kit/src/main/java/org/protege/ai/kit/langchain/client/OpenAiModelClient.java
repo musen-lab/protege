@@ -1,4 +1,4 @@
-package org.protege.ai.kit.connection.openai;
+package org.protege.ai.kit.langchain.client;
 
 import org.protege.ai.kit.model.ModelConnection;
 
@@ -9,7 +9,7 @@ import dev.langchain4j.model.openai.OpenAiChatModel;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
-public final class OpenAiModelClient implements AutoCloseable {
+public final class OpenAiModelClient implements ModelClient {
 
     private final JdkHttpClient transport;
     private final ChatModel model;
@@ -38,6 +38,7 @@ public final class OpenAiModelClient implements AutoCloseable {
         }
     }
 
+    @Override
     public ChatModel model() {
         return model;
     }

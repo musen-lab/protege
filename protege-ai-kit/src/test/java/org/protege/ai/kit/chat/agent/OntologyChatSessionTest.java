@@ -20,7 +20,7 @@ import org.protege.ai.core.AgentToolInputProcessor;
 import org.protege.ai.core.ToolJsonCodec;
 import org.protege.ai.core.ToolJsonConfiguration;
 import org.protege.ai.core.plugin.AgentToolPlugin;
-import org.protege.ai.kit.shared.LangChainToolAdapter;
+import org.protege.ai.kit.langchain.adapter.LangChainToolAdapter;
 import org.protege.ai.kit.tools.*;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.*;

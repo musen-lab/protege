@@ -29,6 +29,16 @@ import static org.junit.Assert.*;
 
 /** Resolves the shipped graph and activates only headless infrastructure/AI bundles, never the GUI application. */
 public class AiBundlesResolutionIT {
+    private static final List<String> SDK_API_PACKAGES = List.of(
+            "dev.langchain4j", "dev.langchain4j.agent.tool", "dev.langchain4j.data.audio",
+            "dev.langchain4j.data.image", "dev.langchain4j.data.message", "dev.langchain4j.data.pdf",
+            "dev.langchain4j.data.video", "dev.langchain4j.exception", "dev.langchain4j.model",
+            "dev.langchain4j.model.batch", "dev.langchain4j.model.chat", "dev.langchain4j.model.chat.listener",
+            "dev.langchain4j.model.chat.request", "dev.langchain4j.model.chat.request.json",
+            "dev.langchain4j.model.chat.response", "dev.langchain4j.model.output");
+    private static final List<String> ADAPTER_SDK_PACKAGES = List.of("dev.langchain4j.invocation", "dev.langchain4j.service.tool");
+    private static final List<String> TOOL_EXECUTOR_API_CLASSES = List.of("dev.langchain4j.service.tool.ToolExecutor",
+            "dev.langchain4j.service.tool.ToolExecutionResult", "dev.langchain4j.service.tool.ToolExecutionResult$Builder");
     @Test
     public void allFourDistributionsContainExactlyTheFinalKitWithoutObsoleteBundles() throws Exception {
         Path assembly = Path.of(System.getProperty("protege.test.assembly"));
@@ -66,7 +76,29 @@ public class AiBundlesResolutionIT {
             var exports = java.util.Arrays.stream(attributes.getValue("Export-Package")
                             .split(",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)"))
                     .map(entry -> entry.split(";", 2)[0].strip()).collect(java.util.stream.Collectors.toSet());
-            assertEquals(java.util.Set.of("org.protege.ai.kit.tools", "org.protege.ai.kit.model", "org.protege.ai.kit.settings"), exports);
+            var expectedExports = new java.util.HashSet<>(SDK_API_PACKAGES);
+            expectedExports.addAll(ADAPTER_SDK_PACKAGES);
+            expectedExports.addAll(List.of("org.protege.ai.kit.tools", "org.protege.ai.kit.model", "org.protege.ai.kit.settings",
+                    "org.protege.ai.kit.langchain.client", "org.protege.ai.kit.langchain.adapter"));
+            assertEquals("Only approved kit and SDK API packages", expectedExports, exports);
+            assertFalse("Embedded SDK identity must not be substituted by another bundle",
+                    attributes.getValue("Import-Package").contains("dev.langchain4j"));
+            String clientExport = java.util.Arrays.stream(attributes.getValue("Export-Package")
+                            .split(",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)"))
+                    .filter(entry -> entry.startsWith("org.protege.ai.kit.langchain.client;")).findFirst().orElseThrow();
+            assertTrue(clientExport.contains("uses:="));
+            assertTrue(clientExport.contains("dev.langchain4j.model.chat"));
+            assertTrue(clientExport.contains("org.protege.ai.kit.model"));
+            for (String type : List.of("langchain/client/ModelClient", "langchain/client/OpenAiModelClient",
+                    "langchain/adapter/LangChainToolAdapter", "chat/agent/OntologyChatConversation",
+                    "ui/preferences/ModelConnectionTester")) {
+                assertNotNull(type, jar.getEntry("org/protege/ai/kit/" + type + ".class"));
+            }
+            for (String type : List.of("langchain/model/LangChainModelClient", "langchain/openai/OpenAiModelClient",
+                    "connection/openai/OpenAiModelClient", "connection/openai/OpenAiConnectionTester",
+                    "shared/LangChainToolAdapter", "chat/agent/OpenAiConversation")) {
+                assertNull("No old relocated class: " + type, jar.getEntry("org/protege/ai/kit/" + type + ".class"));
+            }
             assertNotNull(jar.getEntry("org/protege/ai/kit/chat/agent/ontology-assistant.txt"));
             assertFalse(jar.stream().anyMatch(e -> e.getName().startsWith("org/protege/ai/chat/") || e.getName().startsWith("org/protege/ai/tools/")));
         }
@@ -90,8 +122,23 @@ public class AiBundlesResolutionIT {
             requests.incrementAndGet();
             exchange.sendResponseHeaders(500, -1); exchange.close();
         });
+        var consumerBodies = new java.util.concurrent.CopyOnWriteArrayList<String>();
+        var consumerHeaders = new java.util.concurrent.CopyOnWriteArrayList<String>();
+        server.createContext("/consumer/v1/chat/completions", exchange -> {
+            consumerBodies.add(new String(exchange.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            consumerHeaders.add(exchange.getRequestHeaders().getFirst("Authorization"));
+            byte[] body = ("{\"id\":\"local\",\"object\":\"chat.completion\",\"model\":\"consumer-local\","
+                    + "\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"loopback-ok\"},\"finish_reason\":\"stop\"}],"
+                    + "\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":2,\"total_tokens\":3}}")
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            try (var output = exchange.getResponseBody()) { output.write(body); }
+            exchange.close();
+        });
         server.start();
         properties.put("test.model.endpoint", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1");
+        properties.put("test.consumer.endpoint", "http://127.0.0.1:" + server.getAddress().getPort() + "/consumer/v1");
         var framework = new FrameworkFactory().newFramework(properties);
         // The headless host supplies JDK look-and-feel delegates, not private application/test classes.
         Object previousSwingLoader = javax.swing.UIManager.getDefaults().get("ClassLoader");
@@ -139,6 +186,16 @@ public class AiBundlesResolutionIT {
             Bundle consumer = installTestBundle(context, "test.settings.consumer",
                     "org.protege.ai.kit.settings,org.protege.ai.kit.model",
                     "org/protege/desktop/consumer/SettingsConsumer.class");
+            String sdkImports = java.util.stream.Stream.concat(SDK_API_PACKAGES.stream(), ADAPTER_SDK_PACKAGES.stream())
+                    .map(p -> p + ";version=\"[1.25,1.26)\"")
+                    .collect(java.util.stream.Collectors.joining(","));
+            Bundle modelConsumer = installTestBundle(context, "test.model.client.consumer",
+                    "org.protege.ai.kit.langchain.client;version=\"[6,7)\",org.protege.ai.kit.langchain.adapter;version=\"[6,7)\","
+                            + "org.protege.ai.kit.settings;version=\"[6,7)\",org.protege.ai.kit.model;version=\"[6,7)\",org.protege.ai.kit.tools;version=\"[6,7)\","
+                            + "org.protege.ai.api;version=\"[6,7)\",org.protege.ai.core;version=\"[6,7)\","
+                            + "com.fasterxml.jackson.core;version=\"[2.21,3)\",com.fasterxml.jackson.databind;version=\"[2.21,3)\","
+                            + "com.fasterxml.jackson.databind.json;version=\"[2.21,3)\"," + sdkImports,
+                    "org/protege/desktop/consumer/ModelClientConsumer.class");
             Bundle probe = installTestBundle(context, "test.kit.probe",
                     "javax.swing,javax.swing.plaf,org.osgi.framework,org.eclipse.core.runtime;registry=\"split\",org.protege.ai.api,org.protege.ai.core,"
                             + "org.protege.ai.core.plugin,org.protege.ai.kit.settings,org.protege.ai.kit.model,"
@@ -154,8 +211,46 @@ public class AiBundlesResolutionIT {
                     "org/protege/desktop/probe/NativeTabLifecycleProbe.class",
                     "org/protege/desktop/probe/NativeTabLifecycleProbe$NativeWorkspace.class",
                     "org/protege/desktop/probe/NativeTabLifecycleProbe$NativeTabsMenu.class");
-            assertTrue("External consumers must resolve against real exports", resolver.resolveBundles(List.of(consumer, probe)));
-            consumer.start(); probe.start();
+            assertTrue("External consumers must resolve against real exports", resolver.resolveBundles(List.of(consumer, modelConsumer, probe)));
+            consumer.start(); modelConsumer.start(); probe.start();
+            assertEquals(Bundle.ACTIVE, modelConsumer.getState());
+            for (String pkg : java.util.stream.Stream.concat(SDK_API_PACKAGES.stream(), ADAPTER_SDK_PACKAGES.stream()).toList()) {
+                assertCoreSupplier(modelConsumer, kit, pkg);
+                var capability = modelConsumer.adapt(BundleWiring.class).getRequiredWires(PackageNamespace.PACKAGE_NAMESPACE).stream()
+                        .map(org.osgi.framework.wiring.BundleWire::getCapability)
+                        .filter(c -> pkg.equals(c.getAttributes().get(PackageNamespace.PACKAGE_NAMESPACE))).findFirst().orElseThrow();
+                assertEquals("SDK export version: " + pkg, new org.osgi.framework.Version("1.25.0"),
+                        capability.getAttributes().get(PackageNamespace.CAPABILITY_VERSION_ATTRIBUTE));
+            }
+            for (String pkg : List.of("org.protege.ai.kit.langchain.client", "org.protege.ai.kit.langchain.adapter",
+                    "org.protege.ai.kit.model", "org.protege.ai.kit.settings", "org.protege.ai.kit.tools")) assertCoreSupplier(modelConsumer, kit, pkg);
+            assertCoreSupplier(modelConsumer, bundles.get("org.protege.ai.api"), "org.protege.ai.api");
+            for (String pkg : List.of("org.protege.ai.core", "com.fasterxml.jackson.core", "com.fasterxml.jackson.databind", "com.fasterxml.jackson.databind.json")) {
+                assertCoreSupplier(modelConsumer, core, pkg);
+            }
+            Class<?> adapter = modelConsumer.loadClass("org.protege.ai.kit.langchain.adapter.LangChainToolAdapter");
+            assertSame(kit, FrameworkUtil.getBundle(adapter));
+            assertNotNull(adapter.getConstructor(modelConsumer.loadClass("org.protege.ai.core.AgentToolInputContractFactory"),
+                    modelConsumer.loadClass("org.protege.ai.core.AgentToolExecutor")));
+            assertNotNull(adapter.getMethod("adapt", modelConsumer.loadClass("org.protege.ai.api.ToolRegistry")));
+            assertSame(core.loadClass("com.fasterxml.jackson.databind.ObjectMapper"),
+                    modelConsumer.loadClass("org.protege.ai.core.AgentToolInputContractFactory").getConstructors()[0].getParameterTypes()[0]);
+            Class<?> conversation = kit.loadClass("org.protege.ai.kit.chat.agent.ChatConversation");
+            assertTrue(conversation.isAssignableFrom(kit.loadClass("org.protege.ai.kit.chat.agent.OntologyChatConversation")));
+            Class<?> session = kit.loadClass("org.protege.ai.kit.chat.agent.OntologyChatSession");
+            assertTrue(AutoCloseable.class.isAssignableFrom(session));
+            assertFalse("Session is internal orchestration, not the UI conversation contract", conversation.isAssignableFrom(session));
+            for (String type : List.of("org.protege.ai.kit.chat.agent.OntologyChatConversation", "org.protege.ai.kit.ui.preferences.ModelConnectionTester",
+                    "org.protege.ai.kit.settings.internal.PreferencesModelConnectionSettings")) {
+                assertThrows("Chat/UI/internal settings remain private", ClassNotFoundException.class, () -> modelConsumer.loadClass(type));
+            }
+            verifySdkApiVisibility(kit, modelConsumer, bundlesDirectory.resolve("protege-ai-kit.jar"));
+            Class<?> contract = modelConsumer.loadClass("org.protege.ai.kit.langchain.client.ModelClient");
+            Class<?> implementation = modelConsumer.loadClass("org.protege.ai.kit.langchain.client.OpenAiModelClient");
+            assertTrue(contract.isAssignableFrom(implementation));
+            assertSame(kit, FrameworkUtil.getBundle(contract));
+            assertSame(kit, FrameworkUtil.getBundle(implementation));
+            assertSame(modelConsumer.loadClass("dev.langchain4j.model.chat.ChatModel"), contract.getMethod("model").getReturnType());
             assertCoreSupplier(probe, core, "com.fasterxml.jackson.databind");
             assertCoreSupplier(probe, core, "com.fasterxml.jackson.databind.json");
             assertCoreSupplier(consumer, kit, "org.protege.ai.kit.settings");
@@ -168,12 +263,22 @@ public class AiBundlesResolutionIT {
             ClassLoader previousLoader = Thread.currentThread().getContextClassLoader();
             try {
                 Thread.currentThread().setContextClassLoader(runtimeProbe.getClassLoader());
-                result = runtimeProbe.getMethod("run", org.osgi.framework.BundleContext.class, Bundle.class)
-                        .invoke(null, probe.getBundleContext(), consumer);
+                result = runtimeProbe.getMethod("run", org.osgi.framework.BundleContext.class, Bundle.class, Bundle.class)
+                        .invoke(null, probe.getBundleContext(), consumer, modelConsumer);
             } finally { Thread.currentThread().setContextClassLoader(previousLoader); }
             assertTrue(String.valueOf(result), String.valueOf(result).startsWith("5 contributions"));
             assertEquals("No model requests during native restore, menu add, close, reopen or settings apply", 0, requests.get());
-            System.out.println("Packaged lifecycle proof: " + result + "; provider requests=" + requests.get());
+            assertEquals("Exactly two explicit requests, no eager inference or retries", 2, consumerBodies.size());
+            assertTrue(consumerBodies.getFirst().contains("first-only"));
+            assertTrue(consumerBodies.getLast().contains("second-only"));
+            assertFalse("No shared history", consumerBodies.getLast().contains("first-only"));
+            for (String body : consumerBodies) {
+                String compact = body.replaceAll("\\s+", "");
+                assertTrue("Explicit model in loopback request", compact.contains("\"model\":\"consumer-local\""));
+                assertTrue("Explicit temperature in loopback request", compact.contains("\"temperature\":0.4"));
+            }
+            assertEquals(List.of("Bearer synthetic-consumer-key", "Bearer synthetic-consumer-key"), consumerHeaders);
+            System.out.println("Packaged lifecycle proof: " + result + "; unexpected provider requests=" + requests.get());
             for (String name : List.of("org.protege.editor.core.application", "org.protege.editor.owl", "org.protege.launcher")) {
                 if (bundles.containsKey(name)) assertNotEquals("Never launch GUI activator " + name, Bundle.ACTIVE, bundles.get(name).getState());
             }
@@ -184,6 +289,49 @@ public class AiBundlesResolutionIT {
             framework.stop();
             assertNotEquals("Isolated framework must stop", FrameworkEvent.WAIT_TIMEDOUT, framework.waitForStop(10_000).getType());
         }
+    }
+
+    private static void verifySdkApiVisibility(Bundle kit, Bundle consumer, Path kitJar) throws Exception {
+        int linked = 0, chatLinked = 0;
+        try (var jar = new java.util.jar.JarFile(kitJar.toFile())) {
+            for (var entry : jar.stream().filter(e -> e.getName().endsWith(".class")).toList()) {
+                String name = entry.getName().replace('/', '.').replaceAll("\\.class$", "");
+                String pkg = name.substring(0, Math.max(0, name.lastIndexOf('.')));
+                if (!SDK_API_PACKAGES.contains(pkg) && !pkg.equals("dev.langchain4j.invocation")
+                        && !TOOL_EXECUTOR_API_CLASSES.contains(name)) continue;
+                Class<?> type = consumer.loadClass(name);
+                assertSame("One SDK class identity: " + name, kit.loadClass(name), type);
+                assertSame("No Maven/parent-classpath SDK: " + name, kit, FrameworkUtil.getBundle(type));
+                if (!java.lang.reflect.Modifier.isPublic(type.getModifiers())) continue;
+                // Link public return/parameter/field types, including generic signatures, not just ChatModel's name.
+                for (var method : type.getMethods()) {
+                    assertVisibleSdkType(consumer, method.getReturnType());
+                    for (Class<?> parameter : method.getParameterTypes()) assertVisibleSdkType(consumer, parameter);
+                    method.getGenericReturnType(); method.getGenericParameterTypes(); method.getGenericExceptionTypes();
+                }
+                for (var constructor : type.getConstructors()) {
+                    for (Class<?> parameter : constructor.getParameterTypes()) assertVisibleSdkType(consumer, parameter);
+                    constructor.getGenericParameterTypes();
+                }
+                for (var field : type.getFields()) { assertVisibleSdkType(consumer, field.getType()); field.getGenericType(); }
+                linked++;
+                if (SDK_API_PACKAGES.contains(pkg)) chatLinked++;
+            }
+        }
+        assertEquals("Retain full original public chat API closure", 158, chatLinked);
+        assertThrows("Provider implementation stays private", ClassNotFoundException.class,
+                () -> consumer.loadClass("dev.langchain4j.model.openai.OpenAiChatModel"));
+        assertThrows("Transport stays private", ClassNotFoundException.class,
+                () -> consumer.loadClass("dev.langchain4j.http.client.jdk.JdkHttpClient"));
+        assertThrows("Only ToolExecutor/result API is public, not unrelated AiServices machinery", ClassNotFoundException.class,
+                () -> consumer.loadClass("dev.langchain4j.service.tool.ToolService"));
+        System.out.println("External SDK API linkage: " + linked + " public types (including original " + chatLinked
+                + " chat types); all 18 SDK package suppliers=org.protege.ai.kit; filtered ToolExecutor API; consumer has no SDK classes");
+    }
+
+    private static void assertVisibleSdkType(Bundle consumer, Class<?> type) throws Exception {
+        while (type.isArray()) type = type.getComponentType();
+        if (type.getName().startsWith("dev.langchain4j.")) assertSame(type, consumer.loadClass(type.getName()));
     }
 
     private static Bundle installTestBundle(org.osgi.framework.BundleContext context, String name, String imports,

@@ -6,7 +6,7 @@ import org.protege.ai.api.ToolRegistry;
 import org.protege.ai.kit.settings.ModelConnectionSettings;
 import org.protege.ai.kit.settings.ModelConnectionOptions;
 import org.protege.ai.kit.settings.internal.PreferencesModelConnectionSettings;
-import org.protege.ai.kit.chat.agent.OpenAiConversation;
+import org.protege.ai.kit.chat.agent.OntologyChatConversation;
 import org.protege.ai.core.ToolJsonConfiguration;
 import org.protege.editor.core.prefs.Preferences;
 import org.protege.editor.core.ui.preferences.PreferencesLayoutPanel;
@@ -352,7 +352,7 @@ public class ModelConnectionPreferencesPanelTest {
                 assertFalse(components(panel.get(), JSpinner.class).get(1).isEnabled());
             });
             assertTrue(requests.isEmpty());
-            try (var conversation = OpenAiConversation.create(store.settings.snapshot(), registry, () -> true)) {
+            try (var conversation = OntologyChatConversation.create(store.settings.snapshot(), registry, () -> true)) {
                 assertEquals("ok", conversation.reply("local temperature check"));
             }
             assertFalse(requests.getLast().has("temperature"));
@@ -362,7 +362,7 @@ public class ModelConnectionPreferencesPanelTest {
                 panel.get().applyChanges();
             });
             assertEquals(1, requests.size()); // Applying preferences does not request inference.
-            try (var conversation = OpenAiConversation.create(store.settings.snapshot(), registry, () -> true)) {
+            try (var conversation = OntologyChatConversation.create(store.settings.snapshot(), registry, () -> true)) {
                 assertEquals("ok", conversation.reply("local temperature check"));
             }
             assertEquals(0.6, requests.getLast().path("temperature").asDouble(), 0.0);
@@ -372,7 +372,7 @@ public class ModelConnectionPreferencesPanelTest {
                 panel.get().applyChanges();
             });
             assertEquals(2, requests.size());
-            try (var conversation = OpenAiConversation.create(store.settings.snapshot(), registry, () -> true)) {
+            try (var conversation = OntologyChatConversation.create(store.settings.snapshot(), registry, () -> true)) {
                 assertEquals("ok", conversation.reply("local temperature check"));
             }
             assertEquals(3, requests.size());

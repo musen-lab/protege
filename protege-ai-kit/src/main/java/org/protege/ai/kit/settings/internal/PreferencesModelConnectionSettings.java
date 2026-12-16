@@ -10,8 +10,8 @@ import java.util.Arrays;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-/** Application configuration only; never owns conversations, clients, tools or UI. Not OSGi-exported. */
 public final class PreferencesModelConnectionSettings implements ModelConnectionSettings {
+
     private final Preferences preferences;
     private final CopyOnWriteArrayList<Runnable> listeners = new CopyOnWriteArrayList<>();
     private char[] sessionKey = new char[0];

@@ -22,10 +22,34 @@
         <groupId>org.apache.felix</groupId><artifactId>maven-bundle-plugin</artifactId><extensions>true</extensions>
         <configuration><instructions>
             <Bundle-SymbolicName>org.protege.ai.kit;singleton:=true</Bundle-SymbolicName>
-            <Export-Package>org.protege.ai.kit.tools,org.protege.ai.kit.model,org.protege.ai.kit.settings</Export-Package>
+            <!-- ChatModel's public request/response, tool, listener and multimodal API closure.
+                 Use the same embedded SDK classes inside and outside the kit; never export providers/HTTP/internal packages. -->
+            <Export-Package>
+                org.protege.ai.kit.tools,org.protege.ai.kit.model,org.protege.ai.kit.settings,
+                org.protege.ai.kit.langchain.client,org.protege.ai.kit.langchain.adapter,
+                dev.langchain4j;version="${langchain4j.version}",
+                dev.langchain4j.agent.tool;version="${langchain4j.version}",
+                dev.langchain4j.data.audio;version="${langchain4j.version}",
+                dev.langchain4j.data.image;version="${langchain4j.version}",
+                dev.langchain4j.data.message;version="${langchain4j.version}",
+                dev.langchain4j.data.pdf;version="${langchain4j.version}",
+                dev.langchain4j.data.video;version="${langchain4j.version}",
+                dev.langchain4j.exception;version="${langchain4j.version}",
+                dev.langchain4j.invocation;version="${langchain4j.version}",
+                dev.langchain4j.model;version="${langchain4j.version}",
+                dev.langchain4j.model.batch;version="${langchain4j.version}",
+                dev.langchain4j.model.chat;version="${langchain4j.version}",
+                dev.langchain4j.model.chat.listener;version="${langchain4j.version}",
+                dev.langchain4j.model.chat.request;version="${langchain4j.version}",
+                dev.langchain4j.model.chat.request.json;version="${langchain4j.version}",
+                dev.langchain4j.model.chat.response;version="${langchain4j.version}",
+                dev.langchain4j.model.output;version="${langchain4j.version}",
+                dev.langchain4j.service.tool;version="${langchain4j.version}";include:="ToolExecutor,ToolExecutionResult*"
+            </Export-Package>
             <Embed-Transitive>true</Embed-Transitive>
             <Embed-Dependency>*;scope=compile|runtime;groupId=dev.langchain4j|org.apache.opennlp|io.smallrye.reactive|org.jspecify|com.knuddels;inline=!*module-info.class</Embed-Dependency>
-            <Import-Package>org.eclipse.core.runtime;registry="split",*</Import-Package>
+            <!-- The embedded SDK is the sole supplier for its exported API, not a substitutable private copy. -->
+            <Import-Package>!dev.langchain4j,!dev.langchain4j.*,org.eclipse.core.runtime;registry="split",*</Import-Package>
         </instructions></configuration>
     </plugin></plugins></build>
 </project>

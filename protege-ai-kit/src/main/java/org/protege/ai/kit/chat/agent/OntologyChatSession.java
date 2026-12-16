@@ -24,7 +24,7 @@ import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 
-public final class OntologyChatSession implements ChatConversation {
+public final class OntologyChatSession implements AutoCloseable {
 
     public interface Assistant {
         String chat(String message);

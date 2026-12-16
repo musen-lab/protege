@@ -39,9 +39,9 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Runs inside a real packaged Felix graph; never launches an editor or contacts an endpoint. */
+/** Runs inside a real packaged Felix graph; never launches an editor or contacts a non-loopback endpoint. */
 public final class KitRuntimeProbe {
-    public static String run(BundleContext context, Bundle consumerBundle) throws Exception {
+    public static String run(BundleContext context, Bundle consumerBundle, Bundle modelConsumerBundle) throws Exception {
         var managerField = PreferencesManager.class.getDeclaredField("instance");
         managerField.setAccessible(true);
         Object previousManager = managerField.get(null);
@@ -76,8 +76,12 @@ public final class KitRuntimeProbe {
                 NativeTabLifecycleProbe.run(memory, context.getProperty("test.model.endpoint"));
                 verifySettings(memory, consumerBundle);
                 verifyNativePlugins(memory, tabs.getFirst(), preferences.getFirst());
-                verifyRegisteredTools();
-                return "5 contributions; real saved-tab restore/menu/initialise/select/close and startup-lock regression; shared exported settings consumer; 3 registered tools executed";
+                String toolProof = verifyRegisteredTools(modelConsumerBundle);
+                Class<?> modelConsumer = modelConsumerBundle.loadClass("org.protege.desktop.consumer.ModelClientConsumer");
+                require(FrameworkUtil.getBundle(modelConsumer) == modelConsumerBundle, "Model consumer must use its separate bundle");
+                Object clientProof = modelConsumer.getMethod("run", String.class)
+                        .invoke(null, context.getProperty("test.consumer.endpoint"));
+                return "5 contributions; real saved-tab restore/menu/initialise/select/close and startup-lock regression; shared exported settings consumer; 3 registered tools executed; " + toolProof + "; " + clientProof;
             } finally { context.ungetService(reference); }
         } finally {
             PluginUtilities.getInstance().dispose();
@@ -161,7 +165,7 @@ public final class KitRuntimeProbe {
         });
     }
 
-    private static void verifyRegisteredTools() throws Exception {
+    private static String verifyRegisteredTools(Bundle modelConsumerBundle) throws Exception {
         var manager = OWLManager.createOWLOntologyManager();
         var ontology = manager.createOntology();
         var factory = manager.getOWLDataFactory();
@@ -193,6 +197,8 @@ public final class KitRuntimeProbe {
                 var result = json.readTree(execute(tool, input, codec));
                 require(result.path("entities").size() == (name.equals("findEntities") ? 2 : 1), "Real registered tool result: " + name);
             }
+            Class<?> consumer = modelConsumerBundle.loadClass("org.protege.desktop.consumer.ModelClientConsumer");
+            return (String) consumer.getMethod("verifyTools", org.protege.ai.api.ToolRegistry.class).invoke(null, registry);
         } finally { registry.dispose(); manager.removeOntology(ontology); }
     }
 
