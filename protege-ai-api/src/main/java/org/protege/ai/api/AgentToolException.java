@@ -1,32 +1,50 @@
 package org.protege.ai.api;
 
-import java.util.List;
-import java.util.Objects;
+import static com.google.common.base.Preconditions.checkNotNull;
 
-/** An expected tool failure. Its message and details are deliberately safe to return to the caller. */
-public final class AgentToolException extends Exception {
+/**
+ * A tool execution failure with an error code and an explanatory message.
+ *
+ * <p>The code identifies the failure category, while the message describes the
+ * problem for the caller. Codes may use {@link ErrorCode} names or custom strings.
+ */
+public class AgentToolException extends Exception {
 
-    private final String code;
-    private final List<ToolFailure.Detail> details;
+    /**
+     * The standard or custom code identifying this failure's category.
+     */
+    private final String errorCode;
 
-    public AgentToolException(String code, String message) {
-        this(code, message, List.of());
+    /**
+     * Describes a tool failure using a standard error category.
+     *
+     * @param errorCode the category whose enum name becomes the error code
+     * @param message an explanation safe to show the caller
+     * @throws NullPointerException if either argument is null
+     */
+    public AgentToolException(ErrorCode errorCode, String message) {
+        this(errorCode.name(), message);
     }
 
-    public AgentToolException(String code, String message, List<ToolFailure.Detail> details) {
-        super(Objects.requireNonNull(message));
-        this.code = Objects.requireNonNull(code);
-        if (code.isBlank() || message.isBlank()) {
-            throw new IllegalArgumentException("Tool error code and message must not be blank");
-        }
-        this.details = List.copyOf(details);
+    /**
+     * Describes a tool failure using a custom error code.
+     *
+     * @param errorCode the code identifying the failure category
+     * @param message an explanation safe to show the caller
+     * @throws NullPointerException if either argument is null
+     */
+    public AgentToolException(String errorCode, String message) {
+        super(checkNotNull(message));
+        this.errorCode = checkNotNull(errorCode);
     }
 
-    public String code() {
-        return code;
-    }
-
-    public List<ToolFailure.Detail> details() {
-        return details;
+    /**
+     * Identifies the failure category so callers can handle it without parsing
+     * the explanatory message.
+     *
+     * @return the error code supplied at construction; never null
+     */
+    public String getErrorCode() {
+        return errorCode;
     }
 }

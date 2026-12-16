@@ -3,8 +3,11 @@
     <annotation>
         <appInfo><meta.schema plugin="org.protege.ai.core" id="AgentTool" name="Agent tool"/></appInfo>
         <documentation>
-            Declare a tool factory that declares the tool name, description, and Java argument/result types and creates a tool for each window.
-            The class must implement org.protege.ai.api.AgentToolFactory and have a public zero-argument constructor.
+            Declare a factory implementing org.protege.ai.api.AgentToolFactory with a public, cheap, zero-argument constructor.
+            The host passes the owning editor kit to createTool; the factory returns a fresh, fully configured but uninitialized AgentTool.
+            Metadata and a concrete, non-generic input record class belong to the tool. The host validates and initializes it, and disposes rejected instances.
+            Execution returns AgentToolResult.Success with optional record data or AgentToolResult.Failed with a status/message. JSON serialization is separate.
+            Tool constructors may require dependencies; the host does not call a setup method.
         </documentation>
     </annotation>
     <element name="extension">

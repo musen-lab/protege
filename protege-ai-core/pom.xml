@@ -69,6 +69,12 @@
             <version>2.5</version>
             <scope>provided</scope>
         </dependency>
+        <!-- JSON-P writes standalone OWL JSON without Jackson; keep its provider private to this bundle. -->
+        <dependency>
+            <groupId>org.glassfish</groupId>
+            <artifactId>jakarta.json</artifactId>
+            <version>2.0.1</version>
+        </dependency>
         <dependency><groupId>junit</groupId><artifactId>junit</artifactId><scope>test</scope></dependency>
         <dependency><groupId>org.mockito</groupId><artifactId>mockito-core</artifactId><scope>test</scope></dependency>
     </dependencies>
@@ -83,7 +89,7 @@
                         <Bundle-SymbolicName>org.protege.ai.core;singleton:=true</Bundle-SymbolicName>
                         <Embed-Dependency>
                             *;scope=provided;inline=!*module-info.class,
-                            *;groupId=com.github.victools|com.fasterxml|com.networknt|com.ethlo.time;inline=!*module-info.class
+                            *;groupId=com.github.victools|com.fasterxml|com.networknt|com.ethlo.time|org.glassfish;inline=!*module-info.class
                         </Embed-Dependency>
                         <Export-Package>org.protege.ai.core.*</Export-Package>
                         <_exportcontents>com.fasterxml.jackson.annotation</_exportcontents>

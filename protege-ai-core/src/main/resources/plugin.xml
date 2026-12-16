@@ -2,8 +2,8 @@
 <?eclipse version="3.0"?>
 <plugin>
     <extension-point id="AgentTool" name="Agent tool" schema="schema/AgentTool.exsd"/>
-    <extension id="AgentToolRegistryInitializer" point="org.protege.editor.core.application.EditorKitHook">
-        <class value="org.protege.ai.core.AgentToolRegistryInitializer"/>
+    <extension id="AgentToolRegistry" point="org.protege.editor.core.application.EditorKitHook">
+        <class value="org.protege.ai.core.AgentToolRegistry"/>
         <editorKitId value="OWLEditorKit"/>
     </extension>
 </plugin>

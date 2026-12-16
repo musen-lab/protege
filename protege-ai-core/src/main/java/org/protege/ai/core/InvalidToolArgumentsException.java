@@ -1,23 +1,11 @@
 package org.protege.ai.core;
 
-import org.protege.ai.api.ToolFailure.Detail;
+import org.protege.ai.api.AgentToolException;
+import org.protege.ai.api.ErrorCode;
 
-import java.util.List;
-
-/** Input preparation failed before invoking the tool. */
-final class InvalidToolArgumentsException extends Exception {
-    private final List<Detail> details;
+public class InvalidToolArgumentsException extends AgentToolException {
 
     InvalidToolArgumentsException(String message) {
-        this(message, List.of());
-    }
-
-    InvalidToolArgumentsException(String message, List<Detail> details) {
-        super(message);
-        this.details = List.copyOf(details);
-    }
-
-    List<Detail> details() {
-        return details;
+        super(ErrorCode.INVALID_ARGUMENTS, message);
     }
 }
