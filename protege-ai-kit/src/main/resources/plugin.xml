@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.2"?>
+<plugin>
+    <!-- Eclipse supports explicit namespaces: keep the saved native tab identity with one registration. -->
+    <extension id="org.protege.ai.chat.OntologyChatTab" point="org.protege.editor.core.application.WorkspaceTab">
+        <label value="Ontology AI chat"/>
+        <class value="org.protege.ai.kit.ui.chat.OntologyChatTab"/>
+        <index value="Z"/>
+        <editorKitId value="OWLEditorKit"/>
+    </extension>
+    <extension id="ChatPreferences" point="org.protege.editor.core.application.preferencespanel">
+        <label value="AI model settings"/>
+        <class value="org.protege.ai.kit.ui.preferences.ModelConnectionPreferencesPanel"/>
+    </extension>
+    <extension id="AgentToolsPreferences" point="org.protege.editor.core.application.preferencespanel">
+        <label value="Agent tools"/>
+        <class value="org.protege.ai.kit.ui.preferences.AgentToolsPreferencesPanel"/>
+    </extension>
+    <extension id="FindEntities" point="org.protege.ai.core.AgentTool">
+        <class value="org.protege.ai.kit.tools.FindEntitiesToolFactory"/>
+    </extension>
+    <extension id="ListParentClasses" point="org.protege.ai.core.AgentTool">
+        <class value="org.protege.ai.kit.tools.ListParentClassesToolFactory"/>
+    </extension>
+    <extension id="ListChildClasses" point="org.protege.ai.core.AgentTool">
+        <class value="org.protege.ai.kit.tools.ListChildClassesToolFactory"/>
+    </extension>
+</plugin>

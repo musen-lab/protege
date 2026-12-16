@@ -90,6 +90,7 @@
 		<module>protege-editor-owl</module>
 		<module>protege-ai-api</module>
 		<module>protege-ai-core</module>
+		<module>protege-ai-kit</module>
 		<module>protege-ai-example</module>
 		<module>protege-desktop</module>
 	</modules>

@@ -1,6 +1,5 @@
 package org.protege.ai.core;
 
-import com.github.jsonldjava.shaded.com.google.common.collect.ImmutableList;
 import org.protege.ai.api.AgentTool;
 import org.protege.ai.core.plugin.AgentToolPlugin;
 import org.protege.ai.core.plugin.AgentToolPluginLoader;
@@ -184,7 +183,7 @@ public final class AgentToolRegistry extends OWLEditorKitHook implements ToolReg
         return tools.values().stream()
                 .map(Entry::tool)
                 .map(AgentTool::getName)
-                .collect(ImmutableList.toImmutableList());
+                .toList();
     }
 
     /**

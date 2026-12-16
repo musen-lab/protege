@@ -50,12 +50,22 @@ public class AgentToolRegistryTest {
     public void listsAndFindsOwnedToolsWithoutInvokingThem() {
         var tool = new TrackingTool();
         var registry = new AgentToolRegistry(List.of(source("first", tool)));
-        assertEquals(List.of(tool.getName()), registry.listTools());
+        var snapshot = registry.listTools();
+        assertEquals(List.of(tool.getName()), snapshot);
         assertSame(tool, registry.findTool("test_tool").orElseThrow());
         assertTrue(registry.findTool("missing").isEmpty());
         assertEquals(Arguments.class, tool.getInputType());
-        assertThrows(UnsupportedOperationException.class, () -> registry.listTools().clear());
+        assertThrows(UnsupportedOperationException.class, snapshot::clear);
+        var second = new TrackingTool();
+        second.name = "second_tool";
+        assertTrue(registry.register(source("second", second)));
+        assertEquals(List.of(tool.getName()), snapshot);
+        var expanded = registry.listTools();
+        assertEquals(List.of(tool.getName(), second.getName()), expanded);
         registry.dispose();
+        assertTrue(registry.listTools().isEmpty());
+        assertEquals(List.of(tool.getName()), snapshot);
+        assertEquals(List.of(tool.getName(), second.getName()), expanded);
     }
 
     @Test

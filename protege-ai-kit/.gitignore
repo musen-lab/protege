@@ -1,0 +1,2 @@
+# The root ignore excludes plugin.xml; this module contributes actual Protégé plugins.
+!src/main/resources/plugin.xml
