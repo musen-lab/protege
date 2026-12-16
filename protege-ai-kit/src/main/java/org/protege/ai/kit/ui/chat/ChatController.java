@@ -9,30 +9,32 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-/** Serial background conversation work with generation-scoped UI delivery. Owns its worker/timer only. */
 public final class ChatController implements AutoCloseable {
+
     public enum Kind { USER, ASSISTANT, RESET, ERROR }
+
     public record Update(Kind kind, String text, boolean busy) {}
 
-    private final Function<BooleanSupplier, ChatConversation> factory;
-    private final Consumer<Update> listener;
-    private final Executor ui;
+    private final Function<BooleanSupplier, ChatConversation> conversationFactory;
+    private final Consumer<Update> updateListener;
+    private final Executor executor;
     private final Duration timeout;
     private final ExecutorService worker;
     private final ScheduledExecutorService timer;
-    private volatile long generation;
+
+    private volatile long conversationVersion;
     private volatile boolean closed;
     private boolean busy;
     private ChatConversation conversation;
     private Future<?> active;
     private ScheduledFuture<?> alarm;
 
-    public ChatController(Function<BooleanSupplier, ChatConversation> factory,
-                          Consumer<Update> listener,
-                          Executor ui, Duration timeout) {
-        this.factory = Objects.requireNonNull(factory);
-        this.listener = Objects.requireNonNull(listener);
-        this.ui = Objects.requireNonNull(ui);
+    public ChatController(Function<BooleanSupplier, ChatConversation> conversationFactory,
+                          Consumer<Update> updateListener,
+                          Executor executor, Duration timeout) {
+        this.conversationFactory = Objects.requireNonNull(conversationFactory);
+        this.updateListener = Objects.requireNonNull(updateListener);
+        this.executor = Objects.requireNonNull(executor);
         this.timeout = Objects.requireNonNull(timeout);
         if (timeout.isNegative() || timeout.isZero()) throw new IllegalArgumentException("Timeout must be positive");
         this.worker = Executors.newSingleThreadExecutor(task -> daemon(task, "protege-ontology-chat"));
@@ -47,76 +49,76 @@ public final class ChatController implements AutoCloseable {
 
     public synchronized boolean send(String message) {
         if (closed || busy || message == null || message.isBlank()) return false;
-        long token = generation;
+        long requestVersion = conversationVersion;  // conversation version captured when this request started.
         busy = true;
-        deliver(token, new Update(Kind.USER, message, true));
-        var task = new FutureTask<Void>(() -> { reply(token, message); return null; });
+        deliver(requestVersion, new Update(Kind.USER, message, true));
+        var task = new FutureTask<Void>(() -> { reply(requestVersion, message); return null; });
         active = task;
-        alarm = timer.schedule(() -> ui.execute(() -> timedOut(token)), timeout.toMillis(), TimeUnit.MILLISECONDS);
+        alarm = timer.schedule(() -> executor.execute(() -> timedOut(requestVersion)), timeout.toMillis(), TimeUnit.MILLISECONDS);
         worker.execute(task);
         return true;
     }
 
-    private void reply(long token, String message) {
-        ChatConversation session;
+    private void reply(long requestVersion, String message) {
+        ChatConversation activeConversation;
         synchronized (this) {
-            if (!current(token)) return;
-            session = conversation;
+            if (!current(requestVersion)) return;
+            activeConversation = conversation;
         }
         try {
-            if (session == null) {
-                session = factory.apply(() -> current(token));
+            if (activeConversation == null) {
+                activeConversation = conversationFactory.apply(() -> current(requestVersion));
                 synchronized (this) {
-                    if (!current(token)) { session.close(); return; }
-                    conversation = session;
+                    if (!current(requestVersion)) { activeConversation.close(); return; }
+                    conversation = activeConversation;
                 }
             }
-            String response = session.reply(message);
+            String response = activeConversation.reply(message);
             if (response == null || response.isBlank()) throw new IllegalStateException("The model returned no text.");
-            complete(token, new Update(Kind.ASSISTANT, response, false));
+            complete(requestVersion, new Update(Kind.ASSISTANT, response, false));
         } catch (CancellationException e) {
-            complete(token, new Update(Kind.ERROR, "Request cancelled.", false));
+            complete(requestVersion, new Update(Kind.ERROR, "Request cancelled.", false));
         } catch (Exception | LinkageError e) {
             // Transport errors can contain endpoint/authentication details. Never echo them to the transcript.
-            complete(token, new Update(Kind.ERROR, "Request failed. Check the connection settings and try again.", false));
+            complete(requestVersion, new Update(Kind.ERROR, "Request failed. Check the connection settings and try again.", false));
         }
     }
 
-    private void complete(long token, Update update) {
-        ui.execute(() -> {
+    private void complete(long requestVersion, Update update) {
+        executor.execute(() -> {
             synchronized (this) {
-                if (!current(token)) return;
+                if (!current(requestVersion)) return;
                 busy = false;
                 active = null;
                 if (alarm != null) alarm.cancel(false);
                 alarm = null;
             }
-            listener.accept(update);
+            updateListener.accept(update);
         });
     }
 
-    private boolean current(long token) {
-        return !closed && generation == token;
+    private boolean current(long requestVersion) {
+        return !closed && conversationVersion == requestVersion;
     }
 
-    private void deliver(long token, Update update) {
-        ui.execute(() -> { if (current(token)) listener.accept(update); });
+    private void deliver(long requestVersion, Update update) {
+        executor.execute(() -> { if (current(requestVersion)) updateListener.accept(update); });
     }
 
     public synchronized void reset(String reason) {
         if (closed) return;
         invalidate();
-        deliver(generation, new Update(Kind.RESET, reason, false));
+        deliver(conversationVersion, new Update(Kind.RESET, reason, false));
     }
 
-    private synchronized void timedOut(long token) {
-        if (!current(token) || !busy) return;
+    private synchronized void timedOut(long requestVersion) {
+        if (!current(requestVersion) || !busy) return;
         invalidate();
-        deliver(generation, new Update(Kind.ERROR, "Request timed out. The conversation was cleared.", false));
+        deliver(conversationVersion, new Update(Kind.ERROR, "Request timed out. The conversation was cleared.", false));
     }
 
     private void invalidate() {
-        generation++;
+        conversationVersion++;
         busy = false;
         if (active != null) active.cancel(true);
         if (alarm != null) alarm.cancel(false);
