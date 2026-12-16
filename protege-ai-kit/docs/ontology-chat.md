@@ -16,11 +16,20 @@ shown; working/error feedback remains. Ontology changes still clear the chat and
 cancel old work. Input-method composition is guarded where Swing reports it;
 native IME confirmation behavior still needs platform-specific manual review.
 
-Without an active ontology still managed by the window, Send (including Enter)
-is disabled and the tab shows **Open an ontology to start chatting.** Connection
-preferences remain available. A valid empty ontology is sufficient; having no
-entities is not the same as having no ontology. Reset chat is disabled until a
-message/conversation exists, and is available during a request to cancel it.
+Send (including Enter) and the input are disabled unless the active ontology is
+still managed by the window and `OWLOntology.isEmpty()` is false. Otherwise the tab
+shows **Open an ontology to start chatting.** This includes automatic
+startup, explicit New and loaded empty ontologies. Content changes, load and active
+switches refresh eligibility and clear the old conversation as before.
+
+OWL API 5.5.1 considers an ontology empty when it has no local axioms and no
+ontology annotations. A declaration, annotation assertion or ontology annotation
+is enough to make it nonempty; it need not have logical axioms. Its identifier,
+import declarations and imported ontologies' axioms do not make the root nonempty.
+This uses the native root method, not an imports-inclusive count. Saving an empty
+ontology alone does not enable chat. Connection preferences remain available.
+Reset chat is disabled until a message/conversation exists, and is available during
+a request to cancel it.
 
 ## Connection preferences
 

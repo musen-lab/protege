@@ -135,13 +135,13 @@ public class OntologyChatTab extends OWLWorkspaceTab {
             var ontology = activeOntology();
             if (ontology == null) {
                 chat = new OntologyChatPanel(guard -> {
-                    throw new IllegalStateException("No active ontology");
+                    throw new IllegalStateException("No non-empty active ontology");
                 }, preferences, () -> false);
                 remove(fallbackActions);
                 content.add(chat, BorderLayout.CENTER);
                 status.setText("");
             } else {
-                ModelConnection connection = settings.snapshot();
+                var connection = settings.snapshot();
                 var registry = AgentToolServices.getRegistry(getOWLEditorKit());
                 long context = contextRevision.get();
                 long configuration = settings.revision();
@@ -166,8 +166,7 @@ public class OntologyChatTab extends OWLWorkspaceTab {
 
     private OWLOntology activeOntology() {
         var ontology = modelManager.getActiveOntology();
-        // A removed/stale root is not an open document; an empty but managed ontology is.
-        return ontology != null && modelManager.getOntologies().contains(ontology) ? ontology : null;
+        return ontology != null && modelManager.getOntologies().contains(ontology) && !ontology.isEmpty() ? ontology : null;
     }
 
     ChatConversation createConversation(ModelConnection connection, ToolRegistry registry, BooleanSupplier currentContext) {

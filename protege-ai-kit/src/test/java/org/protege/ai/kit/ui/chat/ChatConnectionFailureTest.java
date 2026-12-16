@@ -8,6 +8,7 @@ import org.protege.ai.core.AgentToolRegistry;
 import org.protege.editor.owl.OWLEditorKit;
 import org.protege.editor.owl.model.OWLModelManager;
 import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.model.IRI;
 
 import javax.swing.*;
 import java.awt.*;
@@ -40,6 +41,8 @@ public class ChatConnectionFailureTest {
                 settings.apply(new ModelConnectionOptions(server.origin() + "/v1", "local-model", 1, null), new char[0]);
                 var manager = mock(OWLModelManager.class);
                 var ontology = OWLManager.createOWLOntologyManager().createOntology();
+                var factory = ontology.getOWLOntologyManager().getOWLDataFactory();
+                ontology.getOWLOntologyManager().addAxiom(ontology, factory.getOWLDeclarationAxiom(factory.getOWLClass(IRI.create("urn:chat:test"))));
                 when(manager.getActiveOntology()).thenReturn(ontology);
                 when(manager.getOntologies()).thenReturn(java.util.Set.of(ontology));
                 var editor = mock(OWLEditorKit.class);

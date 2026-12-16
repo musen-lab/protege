@@ -46,6 +46,8 @@ public class OntologyChatTabTest {
     @Test public void realTabAssemblyClearsOnOntologyAndConfigurationChangesAndDetachesListeners() throws Exception {
         var modelManager = mock(OWLModelManager.class);
         var ontology = OWLManager.createOWLOntologyManager().createOntology();
+        var factory = ontology.getOWLOntologyManager().getOWLDataFactory();
+        ontology.getOWLOntologyManager().addAxiom(ontology, factory.getOWLDeclarationAxiom(factory.getOWLClass(IRI.create("urn:chat:test"))));
         var active = new AtomicReference<>(ontology);
         when(modelManager.getActiveOntology()).thenAnswer(call -> active.get());
         when(modelManager.getOntologies()).thenAnswer(call -> java.util.Set.of(active.get()));
@@ -139,6 +141,8 @@ public class OntologyChatTabTest {
         var settings = ModelConnectionSettingsFixture.empty();
         var modelManager = mock(OWLModelManager.class);
         var ontology = OWLManager.createOWLOntologyManager().createOntology();
+        var factory = ontology.getOWLOntologyManager().getOWLDataFactory();
+        ontology.getOWLOntologyManager().addAxiom(ontology, factory.getOWLDeclarationAxiom(factory.getOWLClass(IRI.create("urn:chat:test"))));
         when(modelManager.getActiveOntology()).thenReturn(ontology);
         when(modelManager.getOntologies()).thenReturn(java.util.Set.of(ontology));
         var tab = new OntologyChatTab(settings) {

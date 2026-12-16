@@ -23,6 +23,7 @@ import org.protege.ai.core.AgentToolRegistry;
 import org.protege.editor.owl.OWLEditorKit;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.IRI;
 
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
@@ -74,6 +75,8 @@ public class ChatTabLifecycleTest {
         when(model.getActiveOntology()).thenAnswer(call -> active.get());
         when(model.getOntologies()).thenAnswer(call -> active.get() == null ? java.util.Set.of() : java.util.Set.of(active.get()));
         var ontology = OWLManager.createOWLOntologyManager().createOntology();
+        var factory = ontology.getOWLOntologyManager().getOWLDataFactory();
+        ontology.getOWLOntologyManager().addAxiom(ontology, factory.getOWLDeclarationAxiom(factory.getOWLClass(IRI.create("urn:chat:test"))));
         doAnswer(call -> {
             active.set(ontology);
             call.getArgument(0, OWLModelManagerListener.class).handleChange(
