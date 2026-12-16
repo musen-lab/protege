@@ -12,6 +12,10 @@
         <label value="AI model settings"/>
         <class value="org.protege.ai.kit.ui.preferences.ModelConnectionPreferencesPanel"/>
     </extension>
+    <extension id="AgentToolsPreferences" point="org.protege.editor.core.application.preferencespanel">
+        <label value="Agent tools"/>
+        <class value="org.protege.ai.kit.ui.preferences.AgentToolsPreferencesPanel"/>
+    </extension>
     <extension id="FindEntities" point="org.protege.ai.core.AgentTool">
         <class value="org.protege.ai.kit.tools.FindEntitiesToolFactory"/>
     </extension>

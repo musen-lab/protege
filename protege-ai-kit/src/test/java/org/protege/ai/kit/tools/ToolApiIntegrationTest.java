@@ -81,7 +81,7 @@ public class ToolApiIntegrationTest {
             assertNotNull(stream);
             var document = parser.newDocumentBuilder().parse(stream);
             var extensions = document.getElementsByTagName("extension");
-            assertEquals(5, extensions.getLength());
+            assertEquals(6, extensions.getLength());
             for (int i = 0; i < extensions.getLength(); i++) {
                 var extension = (Element) extensions.item(i);
                 if (!"org.protege.ai.core.AgentTool".equals(extension.getAttribute("point"))) continue;

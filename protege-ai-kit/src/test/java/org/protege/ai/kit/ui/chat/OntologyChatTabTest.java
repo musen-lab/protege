@@ -147,7 +147,7 @@ public class OntologyChatTabTest {
             factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
             var document = factory.newDocumentBuilder().parse(resource);
             var extensions = document.getElementsByTagName("extension");
-            assertEquals(5, extensions.getLength());
+            assertEquals(6, extensions.getLength());
             for (int i = 0; i < extensions.getLength(); i++) {
                 var element = (org.w3c.dom.Element) extensions.item(i);
                 var implementation = Class.forName(((org.w3c.dom.Element) element.getElementsByTagName("class").item(0)).getAttribute("value"));
@@ -163,7 +163,9 @@ public class OntologyChatTabTest {
                     assertEquals("OWLEditorKit", ((org.w3c.dom.Element) element.getElementsByTagName("editorKitId").item(0)).getAttribute("value"));
                 } else {
                     assertEquals("org.protege.editor.core.application.preferencespanel", element.getAttribute("point"));
-                    assertEquals(ModelConnectionPreferencesPanel.LABEL, label);
+                    assertEquals(implementation == org.protege.ai.kit.ui.preferences.AgentToolsPreferencesPanel.class
+                            ? org.protege.ai.kit.ui.preferences.AgentToolsPreferencesPanel.LABEL
+                            : ModelConnectionPreferencesPanel.LABEL, label);
                     assertTrue(PreferencesPanel.class.isAssignableFrom(implementation));
                 }
             }
