@@ -94,6 +94,19 @@ server/model's tool-calling and JSON Schema support. A deterministic fake model
 and loopback HTTP server verify wiring, not any particular real model's accuracy.
 The agent has a 40-message memory and an eight-tool-round-trip limit.
 
+The session explicitly fails the invocation on SDK argument exceptions and on
+unexpected tool execution exceptions. Their raw messages are not sent to the model
+or retained as tool-error text in chat memory; the SDK may retain a generic failed-tool
+result so the next turn remains valid. An exception implementing
+`ToolErrorVisibleToLlm` may expose only its deliberately authored nonblank
+`messageForLlm()`; a blank message fails closed. UI errors remain generic.
+
+Normal core argument validation and declared `AgentToolException` failures are
+still returned as `AgentToolResult` status/message envelopes, not thrown through
+these SDK handlers. **Tool authors remain responsible for making ordinary returned
+results and declared failure messages safe to send to the configured model.** The
+explicit policy is not a sanitizer for arbitrary plugin output or a plugin sandbox.
+
 The session guards each actual model request and each injected tool executor before
 and after execution against closure, interruption and its explicit current-context
 predicate. These are executor wrappers, not advisory AI Services observer callbacks.

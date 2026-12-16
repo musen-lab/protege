@@ -12,6 +12,8 @@ import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.service.AiServices;
 import dev.langchain4j.service.tool.ToolExecutor;
+import dev.langchain4j.service.tool.ToolArgumentsErrorHandler;
+import dev.langchain4j.service.tool.ToolExecutionErrorHandler;
 import org.protege.ai.api.AgentToolResult;
 import org.protege.ai.api.ErrorCode;
 
@@ -46,6 +48,8 @@ public final class OntologyChatSession implements AutoCloseable {
                 .chatMemory(memory)
                 .systemMessage(systemPrompt())
                 .tools(guardedTools(tools))
+                .toolArgumentsErrorHandler(ToolArgumentsErrorHandler.failInvocation())
+                .toolExecutionErrorHandler(ToolExecutionErrorHandler.failInvocationUnlessVisibleToLlm())
                 .maxToolCallingRoundTrips(8)
                 .hallucinatedToolNameStrategy(request -> ToolExecutionResultMessage.from(
                         request, AgentToolResult.failed(ErrorCode.NOT_FOUND.name(), "The requested tool is unknown").asText()))
