@@ -26,6 +26,7 @@ import org.semanticweb.owlapi.model.OWLOntologyChange;
 import org.semanticweb.owlapi.model.OWLOntologyID;
 import org.semanticweb.owlapi.model.OWLObject;
 
+import javax.annotation.Nonnull;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
@@ -33,13 +34,22 @@ import java.math.BigInteger;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.Objects;
 import java.util.Set;
 
+import static com.google.common.base.Preconditions.checkNotNull;
+
 /**
- * Describes concrete, non-generic Java record tool inputs as JSON Schema.
- * Components use supported plain Java values, not OWL types. This class does not
- * serialize values, describe outputs, execute tools, or require an editor kit.
+ * A JSON Schema generator for tool arguments declared as concrete, non-generic
+ * Java records.
+ *
+ * <p>The generator checks that input properties use supported Java types and Jackson
+ * annotations before describing them with Draft 2020-12 schema rules. Properties are
+ * required unless explicitly marked optional with {@link JsonProperty}; undeclared
+ * properties are rejected by the generated schemas.
+ *
+ * <p>OWL API input types are not supported: tools must accept plain Java values and
+ * resolve ontology objects during execution. This class describes inputs only; it
+ * does not serialize values, validate argument instances, or invoke tools.
  */
 final class AgentToolInputSchemaGenerator {
 
@@ -51,8 +61,8 @@ final class AgentToolInputSchemaGenerator {
     private final ObjectMapper mapper;
     private final SchemaGenerator generator;
 
-    AgentToolInputSchemaGenerator(ObjectMapper mapper) {
-        this.mapper = Objects.requireNonNull(mapper, "JSON mapper must not be null");
+    AgentToolInputSchemaGenerator(@Nonnull ObjectMapper mapper) {
+        this.mapper = checkNotNull(mapper, "JSON mapper must not be null");
         var config = new SchemaGeneratorConfigBuilder(mapper, SchemaVersion.DRAFT_2020_12, OptionPreset.PLAIN_JSON)
                 .with(new JacksonModule())
                 .with(Option.GETTER_METHODS, Option.NONSTATIC_NONVOID_NONGETTER_METHODS,
@@ -90,9 +100,21 @@ final class AgentToolInputSchemaGenerator {
         generator = new SchemaGenerator(config.build());
     }
 
-    /** Generates a concrete, non-generic input record's schema. */
+    /**
+     * Generates a JSON schema describing the accepted arguments for an input record.
+     *
+     * <p>Property names, descriptions, and enum values follow the configured mapper
+     * and supported Jackson annotations. The returned schema omits the {@code $schema}
+     * declaration so callers can supply the schema dialect separately.
+     *
+     * @param type the concrete, non-generic input record class
+     * @return the generated input schema
+     * @throws NullPointerException if {@code type} is null
+     * @throws IllegalArgumentException if the root is not a concrete, non-generic
+     *         record or its properties use unsupported types or annotations
+     */
     JsonNode generateInputSchema(Class<?> type) {
-        Objects.requireNonNull(type, "Schema type must not be null");
+        checkNotNull(type, "Schema type must not be null");
         if (!type.isRecord()) {
             throw unsupported("tool input must be a concrete record: " + type.getName());
         }
