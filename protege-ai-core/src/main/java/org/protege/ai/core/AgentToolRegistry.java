@@ -17,8 +17,18 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
+/**
+ * An editor-window registry that loads agent tool plugins and owns their tool instances.
+ *
+ * <p>The registry validates and initializes tools before making them available by
+ * name, then disposes them when it closes. Protégé creates it as an editor-kit
+ * hook; standalone callers can instead supply plugins directly.
+ */
 public final class AgentToolRegistry extends OWLEditorKitHook implements ToolRegistry {
 
+    /**
+     * The editor-kit key under which the desktop hook publishes this registry.
+     */
     public static final String ID = "org.protege.ai.core.AgentToolRegistry";
 
     private static final Logger logger = LoggerFactory.getLogger(AgentToolRegistry.class);
@@ -27,21 +37,44 @@ public final class AgentToolRegistry extends OWLEditorKitHook implements ToolReg
 
     private final Map<String, Entry> tools = new LinkedHashMap<>();
     private final Map<String, String> claimedNames = new LinkedHashMap<>();
-    private final boolean hookManaged;
-    private boolean hookInitializationStarted;
-    private boolean disposed;
 
-    /** Used by Protégé; plugin loading starts in initialise(), after editor-kit setup. */
+    private final boolean hookManaged;          // Whether Protégé manages this registry as an editor-kit hook.
+    private boolean hookInitializationStarted;  // Whether desktop hook initialization has begun.
+    private boolean disposed;                   // Whether the registry is closed.
+
+    /**
+     * Creates the desktop hook that Protégé initializes after supplying its editor kit.
+     *
+     * <p>Tool plugins are loaded by {@link #initialise()}, not by this constructor.
+     */
     public AgentToolRegistry() {
         hookManaged = true;
     }
 
-    /** Creates a standalone registry, without desktop hook setup. */
+    /**
+     * Creates a standalone registry and immediately registers the supplied plugins.
+     *
+     * <p>This registry does not use desktop hook initialization. Useful for testing
+     * purposes. Call {@link #dispose()} when its tools are no longer needed.
+     *
+     * @param plugins the tool plugins to register, in iteration order
+     */
     public AgentToolRegistry(Iterable<? extends AgentToolPlugin<?>> plugins) {
         hookManaged = false;
         plugins.forEach(this::register);
     }
 
+    /**
+     * Publishes this registry in its editor kit and loads that window's tool plugins.
+     *
+     * <p>Plugins are registered in plugin-ID order. Repeated calls do nothing once
+     * initialization has started. If loading throws an uncaught runtime exception
+     * or linkage error, the registry is disposed before the error is propagated.
+     *
+     * @throws IllegalStateException if the registry is closed, is standalone, or
+     *         another registry is already published in the editor kit
+     * @throws NullPointerException if no editor kit has been supplied
+     */
     @Override
     public synchronized void initialise() {
         if (disposed) {
@@ -60,7 +93,6 @@ public final class AgentToolRegistry extends OWLEditorKitHook implements ToolReg
         }
         hookInitializationStarted = true;
         try {
-            // Publish before tool callbacks. Initializers later stores this same object under this same ID.
             editorKit.put(ID, this);
             new AgentToolPluginLoader(editorKit).getPlugins().stream()
                     .sorted(Comparator.comparing(AgentToolPlugin::getId))
@@ -80,7 +112,23 @@ public final class AgentToolRegistry extends OWLEditorKitHook implements ToolReg
         }
     }
 
-    /** Constructs tools to read metadata; rejects invalid or duplicate tools before initialization. */
+    /**
+     * Creates, validates, and initializes a plugin's tool so callers can find it by name.
+     *
+     * <p>Tools with invalid metadata or previously claimed names are rejected before
+     * initialization. A name remains claimed even if later validation or initialization
+     * fails. Rejected tool instances are disposed, and plugin failures are logged.
+     *
+     * <p>This method is synchronized because registration must not race with other
+     * registration, lookup, or disposal calls that access tool names and lifecycle state.
+     * Plugin construction and initialization run under the same lock, so slow plugins
+     * delay those operations.
+     *
+     * @param plugin the plugin that creates the tool
+     * @return true if the tool was initialized and registered; false if it was rejected
+     * @throws IllegalStateException if the registry is closed or its desktop hook
+     *         has not initialized
+     */
     public synchronized boolean register(AgentToolPlugin<?> plugin) {
         requireAvailable();
         AgentTool<?> tool = null;
@@ -123,6 +171,14 @@ public final class AgentToolRegistry extends OWLEditorKitHook implements ToolReg
         }
     }
 
+    /**
+     * Lists the names of successfully registered tools in registration order.
+     *
+     * <p>This method is synchronized because creating the snapshot must not race
+     * with registration or disposal that modifies the registered tools.
+     *
+     * @return an immutable snapshot of the tool names; empty after disposal
+     */
     @Override
     public synchronized List<String> listTools() {
         return tools.values().stream()
@@ -131,12 +187,30 @@ public final class AgentToolRegistry extends OWLEditorKitHook implements ToolReg
                 .collect(ImmutableList.toImmutableList());
     }
 
+    /**
+     * Finds a registered tool by name for inspection or invocation.
+     *
+     * <p>The registry retains ownership of the tool's lifecycle. A returned reference
+     * does not prevent disposal; callers must coordinate execution with registry closure.
+     *
+     * <p>This method is synchronized because looking up a tool must not race with
+     * registration or disposal that modifies the registered tools.
+     *
+     * @param name the registered tool name
+     * @return the matching tool, or an empty optional if absent or the registry is closed
+     */
     @Override
     public synchronized Optional<AgentTool<?>> findTool(String name) {
         return Optional.ofNullable(tools.get(name)).map(Entry::tool);
     }
 
-    /** Disposes the registered tools exactly once, in reverse registration order. */
+    /**
+     * Closes the registry and releases its tools in reverse registration order.
+     *
+     * <p>Tools are removed from lookup before cleanup begins, and further registration
+     * is rejected. Cleanup failures are logged without preventing cleanup of the other
+     * tools. Repeated calls do nothing; this method does not wait for running tool calls.
+     */
     @Override
     public void dispose() {
         List<Entry> owned;
