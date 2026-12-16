@@ -14,11 +14,13 @@ import org.protege.ai.api.AgentTool;
 import org.protege.ai.api.AgentToolResult;
 import org.protege.ai.api.ErrorCode;
 import org.protege.ai.core.AgentToolRegistry;
+import org.protege.ai.core.AgentToolExecutor;
 import org.protege.ai.core.AgentToolInputContractFactory;
 import org.protege.ai.core.AgentToolInputProcessor;
 import org.protege.ai.core.ToolJsonCodec;
 import org.protege.ai.core.ToolJsonConfiguration;
 import org.protege.ai.core.plugin.AgentToolPlugin;
+import org.protege.ai.kit.shared.LangChainToolAdapter;
 import org.protege.ai.kit.tools.*;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.*;
@@ -70,8 +72,8 @@ public class OntologyChatSessionTest {
     }
 
     private OntologyChatSession registrySession(ChatModel model, BooleanSupplier current) {
-        var bindings = new LangChainToolAdapter(registry, new AgentToolInputContractFactory(json),
-                new AgentToolInputProcessor(codec), codec, json, current).adapt();
+        var bindings = new LangChainToolAdapter(new AgentToolInputContractFactory(json),
+                new AgentToolExecutor(new AgentToolInputProcessor(codec))).adapt(registry);
         return new OntologyChatSession(model, bindings, current);
     }
 
@@ -84,6 +86,12 @@ public class OntologyChatSessionTest {
                 .map(ToolExecutionResultMessage.class::cast).reduce((left, right) -> right).orElseThrow();
     }
 
+    private String successfulPayload(String rendered) {
+        String prefix = AgentToolResult.success("").asText();
+        assertTrue(rendered, rendered.startsWith(prefix));
+        return rendered.substring(prefix.length());
+    }
+
     @Test public void actualAiServicesCallsAdaptedToolsForSearchParentsChildrenAndFollowUp() throws Exception {
         var model = new ScriptedModel();
         model.add(request -> {
@@ -91,7 +99,7 @@ public class OntologyChatSessionTest {
             return call("findEntities", "{\"query\":\"shared\"}");
         });
         model.add(request -> {
-            var result = codec.deserialize(lastTool(request).text(), EntityResults.class);
+            var result = codec.deserialize(successfulPayload(lastTool(request).text()), EntityResults.class);
             assertEquals(2, result.entities().size());
             assertEquals(List.of(a, "https://example.org/C"), result.entities().stream().map(EntityResults.Entity::identifier).toList());
             assertTrue(result.entities().stream().allMatch(entity -> entity.labels().getFirst().value().equals("Shared")));
@@ -103,11 +111,11 @@ public class OntologyChatSessionTest {
             return call("listParentClasses", "{\"classIri\":\"" + a + "\"}");
         });
         model.add(request -> {
-            assertEquals(b, codec.deserialize(lastTool(request).text(), EntityResults.class).entities().getFirst().identifier());
+            assertEquals(b, codec.deserialize(successfulPayload(lastTool(request).text()), EntityResults.class).entities().getFirst().identifier());
             return call("listChildClasses", "{\"classIri\":\"" + b + "\"}");
         });
         model.add(request -> {
-            assertEquals(a, codec.deserialize(lastTool(request).text(), EntityResults.class).entities().getFirst().identifier());
+            assertEquals(a, codec.deserialize(successfulPayload(lastTool(request).text()), EntityResults.class).entities().getFirst().identifier());
             return AiMessage.from("The asserted parent is B; B has A as a direct asserted child.");
         });
         var before = ontology.getAxioms();
@@ -123,11 +131,11 @@ public class OntologyChatSessionTest {
         var model = new ScriptedModel();
         model.add(request -> call("listParentClasses", "{\"classIri\":42}"));
         model.add(request -> {
-            assertEquals("INVALID_ARGUMENTS", jsonRead(lastTool(request).text(), "status"));
+            assertTrue(lastTool(request).text().startsWith("status: INVALID_ARGUMENTS\nmessage:\n"));
             return call("listParentClasses", "null");
         });
         model.add(request -> {
-            assertEquals("INVALID_ARGUMENTS", jsonRead(lastTool(request).text(), "status"));
+            assertTrue(lastTool(request).text().startsWith("status: INVALID_ARGUMENTS\nmessage:\n"));
             return call("deleteOntology", "{}");
         });
         model.add(request -> {
@@ -141,30 +149,25 @@ public class OntologyChatSessionTest {
         assertEquals(before, ontology.getAxioms());
     }
 
-    private String jsonRead(String value, String field) {
-        try { return json.readTree(value).path(field).asText(); }
-        catch (Exception e) { throw new AssertionError(e); }
-    }
-
     @Test @SuppressWarnings("unchecked")
     public void adaptCapturesReadOnlySessionBindingsWithoutOwningOrReplacingTheRegistry() throws Exception {
-        var adapter = new LangChainToolAdapter(registry, new AgentToolInputContractFactory(json),
-                new AgentToolInputProcessor(codec), codec, json, () -> true);
-        var captured = adapter.adapt();
-        assertEquals(List.of("findEntities", "listChildClasses", "listParentClasses"),
+        var adapter = new LangChainToolAdapter(new AgentToolInputContractFactory(json),
+                new AgentToolExecutor(new AgentToolInputProcessor(codec)));
+        var captured = adapter.adapt(registry);
+        assertEquals(List.of("findEntities", "listParentClasses", "listChildClasses"),
                 captured.keySet().stream().map(specification -> specification.name()).toList());
         assertThrows(UnsupportedOperationException.class, captured::clear);
         AgentTool<FindEntitiesTool.Arguments> late = mock(AgentTool.class);
         when(late.getName()).thenReturn("lateTool"); when(late.getDescription()).thenReturn("Late registered test tool");
         when(late.getInputType()).thenReturn(FindEntitiesTool.Arguments.class);
         assertTrue(registry.register(source(late)));
-        assertEquals(3, captured.size()); assertEquals(4, adapter.adapt().size());
+        assertEquals(3, captured.size()); assertEquals(4, adapter.adapt(registry).size());
         var search = captured.entrySet().stream().filter(entry -> entry.getKey().name().equals("findEntities")).findFirst().orElseThrow().getValue();
         var request = ToolExecutionRequest.builder().id("adapter-search").name("findEntities").arguments("{\"query\":\"shared\"}").build();
-        assertEquals(2, codec.deserialize(search.execute(request, null), EntityResults.class).entities().size());
+        assertEquals(2, codec.deserialize(successfulPayload(search.execute(request, null)), EntityResults.class).entities().size());
         registry.dispose();
-        assertEquals("NOT_FOUND", jsonRead(search.execute(request, null), "status"));
-        assertEquals("Captured metadata survives registry disposal but cannot run removed tools", 3, captured.size());
+        assertEquals(2, codec.deserialize(successfulPayload(search.execute(request, null)), EntityResults.class).entities().size());
+        assertEquals("Captured bindings survive registry disposal; the caller owns their safe lifetime", 3, captured.size());
         verify(late, never()).execute(any());
     }
 

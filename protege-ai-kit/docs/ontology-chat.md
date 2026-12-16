@@ -80,6 +80,28 @@ server/model's tool-calling and JSON Schema support. A deterministic fake model
 and loopback HTTP server verify wiring, not any particular real model's accuracy.
 The agent has a 40-message memory and an eight-tool-round-trip limit.
 
+The session guards each actual model request and each injected tool executor before
+and after execution against closure, interruption and its explicit current-context
+predicate. These are executor wrappers, not advisory AI Services observer callbacks.
+The session takes an ordered, unmodifiable snapshot of supplied bindings; callers
+must supply nonnull executor values. It does not clone executors or make shared
+tools thread-safe.
+
+The registry adapter captures already registered concrete tools and their input
+contracts at adaptation time. Execution validates arguments through the core input
+processor and invokes that captured tool without looking it up again, even if its
+registry entry was later removed or replaced. Callers still coordinate tool lifetime
+and disposal; captured bindings do not extend a tool's safe lifetime. AI Services
+handles unknown names using the session's `NOT_FOUND` strategy. The adapter itself
+has no conversation-context or JSON-codec dependency (the input processor still
+requires its codec). Both successful and failed results now use
+`AgentToolResult.asText()` (`status: CODE`, then `message:` and the message).
+Successful JSON/text payloads remain intact inside that message envelope; failures
+no longer use the adapter's former JSON status/message object. Core status
+generation and the direct tool API are unchanged. The shared adapter takes an
+input-contract factory and ready `AgentToolExecutor`; `adapt(registry)` captures
+bindings in the registry's iteration order without retaining the registry.
+
 Tool work and model calls run off Swing's event thread. Invalidation guards prevent
 late replies and further tool calls from an old context; cancellation cannot undo
 data already sent. Ontology edits are not an atomic snapshot with a background

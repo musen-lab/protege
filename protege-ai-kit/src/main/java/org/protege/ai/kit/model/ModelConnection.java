@@ -4,8 +4,8 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.Objects;
 
-/** Validated immutable connection snapshot. Secrets are memory-only and never included in diagnostics. */
 public final class ModelConnection {
+
     private final String baseUrl;
     private final String model;
     private final Duration timeout;
@@ -46,11 +46,9 @@ public final class ModelConnection {
         this.apiKey = key.isEmpty() ? null : key;
     }
 
-    /** SDK base URL, retaining the custom prefix; complete chat-completions inputs normalize to this form. */
     public String baseUrl() { return baseUrl; }
     public String model() { return model; }
     public Duration timeout() { return timeout; }
     public Double temperature() { return temperature; }
     public String apiKey() { return apiKey; }
-    @Override public String toString() { return "ModelConnection[redacted]"; }
 }

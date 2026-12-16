@@ -9,8 +9,8 @@ import dev.langchain4j.model.openai.OpenAiChatModel;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** One explicitly configured, owned transport/model; construction makes no request. */
 public final class OpenAiModelClient implements AutoCloseable {
+
     private final JdkHttpClient transport;
     private final ChatModel model;
     private final AtomicBoolean closed = new AtomicBoolean();
@@ -21,25 +21,40 @@ public final class OpenAiModelClient implements AutoCloseable {
             var transportBuilder = new JdkHttpClientBuilder() {
                 @Override public JdkHttpClient build() { return transport; }
             };
-            model = OpenAiChatModel.builder().baseUrl(connection.baseUrl()).modelName(connection.model())
-                    .apiKey(connection.apiKey()).timeout(connection.timeout()).temperature(connection.temperature())
-                    .maxRetries(0).logRequests(false).logResponses(false).httpClientBuilder(transportBuilder).build();
+            model = OpenAiChatModel.builder()
+                        .baseUrl(connection.baseUrl())
+                        .modelName(connection.model())
+                        .apiKey(connection.apiKey())
+                        .timeout(connection.timeout())
+                        .temperature(connection.temperature())
+                        .maxRetries(0)
+                        .logRequests(false)
+                        .logResponses(false)
+                        .httpClientBuilder(transportBuilder)
+                        .build();
         } catch (RuntimeException | Error e) {
             close();
             throw e;
         }
     }
 
-    public ChatModel model() { return model; }
+    public ChatModel model() {
+        return model;
+    }
 
-    public boolean isClosed() { return closed.get(); }
+    public boolean isClosed() {
+        return closed.get();
+    }
 
     @Override
     public void close() {
         if (!closed.compareAndSet(false, true)) return;
-        // JDK close may await an interrupted request; never block Swing cancellation/disposal.
         Thread.ofVirtual().name("protege-chat-http-close").start(() -> {
-            try { transport.close(); } catch (Exception ignored) { /* Never log transport/credential details. */ }
+            try {
+                transport.close();
+            } catch (Exception ignored){
+                /* Never log transport/credential details. */
+            }
         });
     }
 }

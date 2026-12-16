@@ -13,7 +13,8 @@ native **AI model settings** preferences. It replaces `protege-ai-tools` and
   immutable `ModelConnectionOptions`.
 - `settings.internal` — private Protégé preferences persistence implementation.
 - `connection.openai` — private provider client and explicit connection tester.
-- `chat.agent` — private session, conversation and registry adapter.
+- `chat.agent` — private session and conversation.
+- `shared` — private-bundle registry adapter shared by chat and other kit code.
 - `ui.chat`, `ui.preferences` — private native plugins and presentation.
 
 All names above are rooted at `org.protege.ai.kit`. Provider SDK embedding is
