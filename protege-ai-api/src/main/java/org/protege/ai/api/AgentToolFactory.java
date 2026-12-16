@@ -3,26 +3,32 @@ package org.protege.ai.api;
 import org.protege.editor.owl.OWLEditorKit;
 
 /**
- * Creates tool instances and supplies their dependencies.
+ * A plugin factory that creates agent tools for an ontology editor window.
  *
- * Register the factory class in plugin.xml. It must have a public
+ * <p>The factory supplies each tool's dependencies; the host manages the returned
+ * tool's initialization and disposal.
+ *
+ * <p>Register the factory class in {@code plugin.xml}. It must have a public
  * no-argument constructor. Keep factory construction quick and avoid
  * retaining resources that need cleanup: the host does not initialize
  * or dispose factories.
+ *
+ * @param <I> the input record type accepted by the tools this factory creates
  */
 public interface AgentToolFactory<I extends Record> {
 
     /**
-     * Creates a new tool with all required dependencies supplied.
+     * Creates a tool for the given Protégé window, supplying the dependencies it
+     * needs to perform its operation.
      *
-     * Do not call initialise(). The host validates the returned tool's
-     * metadata, then calls initialise() if registration succeeds.
+     * <p>Do not call {@link AgentTool#initialise()}. The host validates the returned
+     * tool's metadata, then initializes it if registration succeeds.
      *
-     * The host disposes returned tools, including tools rejected during
+     * <p>The host disposes returned tools, including tools rejected during
      * registration. If this method throws before returning a tool, it
      * must clean up any resources it acquired.
      *
-     * Tools must not close shared services they do not own.
+     * <p>Tools must not close shared services they do not own.
      *
      * @param editorKit the ontology window that will own the tool
      * @return a new tool; never null
