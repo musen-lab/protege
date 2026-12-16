@@ -55,7 +55,9 @@ public class ChatConnectionFailureTest {
                     settings.apply(new ModelConnectionOptions(server.origin() + "/v1", "local-model", 1, null), new char[0]);
                     assertTrue("Settings Apply/rebuild must not test the connection", server.requests.isEmpty());
                     panel.set(find(tab, OntologyChatPanel.class).getFirst());
-                    var status = find(panel.get(), JLabel.class).stream().filter(l -> "Ready".equals(l.getText())).findFirst().orElseThrow();
+                    var status = find(panel.get(), JLabel.class).getFirst();
+                    assertTrue(status.getText().isEmpty());
+                    assertFalse(status.isVisible());
                     status.addPropertyChangeListener("text", event -> {
                         assertTrue(SwingUtilities.isEventDispatchThread());
                         String text = String.valueOf(event.getNewValue());

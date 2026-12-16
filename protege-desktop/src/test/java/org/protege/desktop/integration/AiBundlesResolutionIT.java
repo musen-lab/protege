@@ -266,7 +266,7 @@ public class AiBundlesResolutionIT {
                 result = runtimeProbe.getMethod("run", org.osgi.framework.BundleContext.class, Bundle.class, Bundle.class)
                         .invoke(null, probe.getBundleContext(), consumer, modelConsumer);
             } finally { Thread.currentThread().setContextClassLoader(previousLoader); }
-            assertTrue(String.valueOf(result), String.valueOf(result).startsWith("5 contributions"));
+            assertTrue(String.valueOf(result), String.valueOf(result).startsWith("6 contributions"));
             assertEquals("No model requests during native restore, menu add, close, reopen or settings apply", 0, requests.get());
             assertEquals("Exactly two explicit requests, no eager inference or retries", 2, consumerBodies.size());
             assertTrue(consumerBodies.getFirst().contains("first-only"));

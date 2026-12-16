@@ -88,6 +88,10 @@ public class OntologyChatTabTest {
             var originalPanel = new AtomicReference<OntologyChatPanel>();
             SwingUtilities.invokeAndWait(() -> {
                 var panel = components(tab, OntologyChatPanel.class).getFirst(); originalPanel.set(panel);
+                assertEquals(List.of("Connection preferences...", "Reset chat", "Send"),
+                        components(tab, JButton.class).stream().map(JButton::getText).filter(text -> !text.isEmpty()).toList());
+                assertTrue(components(tab, JTextArea.class).stream().noneMatch(t -> t.getText().contains("Send transmits")));
+                assertTrue(components(tab, JLabel.class).stream().noneMatch(l -> "Ready".equals(l.getText())));
                 components(panel, JTextArea.class).getLast().setText("hello");
                 components(panel, JButton.class).stream().filter(b -> b.getText().equals("Send")).findFirst().orElseThrow().doClick();
             });
@@ -100,13 +104,20 @@ public class OntologyChatTabTest {
             SwingUtilities.invokeAndWait(() -> {
                 assertNotSame(originalPanel.get(), components(tab, OntologyChatPanel.class).getFirst());
                 assertEquals(1, closed.get());
+                assertTrue(components(tab, JLabel.class).stream().noneMatch(l -> l.isVisible()
+                        && l.getText().toLowerCase().contains("ontology changed")));
+                assertEquals("", components(components(tab, OntologyChatPanel.class).getFirst(), JTextArea.class).getFirst().getText());
             });
             assertTrue(exited.await(5, TimeUnit.SECONDS));
             release.countDown();
             var ontologyPanel = new AtomicReference<OntologyChatPanel>();
             SwingUtilities.invokeAndWait(() -> ontologyPanel.set(components(tab, OntologyChatPanel.class).getFirst()));
             axiomEvents.getValue().ontologiesChanged(List.of());
-            SwingUtilities.invokeAndWait(() -> assertNotSame(ontologyPanel.get(), components(tab, OntologyChatPanel.class).getFirst()));
+            SwingUtilities.invokeAndWait(() -> {
+                assertNotSame(ontologyPanel.get(), components(tab, OntologyChatPanel.class).getFirst());
+                assertTrue(components(tab, JLabel.class).stream().noneMatch(l -> l.isVisible()
+                        && l.getText().toLowerCase().contains("ontology contents changed")));
+            });
             var previous = new AtomicReference<OntologyChatPanel>();
             SwingUtilities.invokeAndWait(() -> previous.set(components(tab, OntologyChatPanel.class).getFirst()));
             settings.apply(new ModelConnectionOptions("http://localhost/v1", "second", 30, null), new char[0]);
@@ -135,7 +146,11 @@ public class OntologyChatTabTest {
         SwingUtilities.invokeAndWait(() -> {
             tab.initialise();
             assertTrue(components(tab, OntologyChatPanel.class).isEmpty());
-            assertTrue(components(tab, JLabel.class).stream().anyMatch(l -> l.getText().contains("Configure")));
+            assertTrue(components(tab, JLabel.class).stream().anyMatch(l -> l.isVisible() && l.getText().contains("Configure")));
+            var preferences = components(tab, JButton.class).getFirst();
+            assertEquals("Connection preferences...", preferences.getText());
+            assertEquals(BorderLayout.SOUTH, ((BorderLayout) tab.getLayout()).getConstraints(preferences.getParent()));
+            assertTrue(components(tab, JTextArea.class).isEmpty());
             tab.dispose();
         });
     }

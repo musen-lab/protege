@@ -58,7 +58,13 @@ public final class KitRuntimeProbe {
                 var tools = contributions(registry, "org.protege.ai.core.AgentTool");
                 var tabs = contributions(registry, "org.protege.editor.core.application.WorkspaceTab");
                 var preferences = contributions(registry, "org.protege.editor.core.application.preferencespanel");
-                require(tools.size() == 3 && tabs.size() == 1 && preferences.size() == 1, "Exactly five kit contributions");
+                require(tools.size() == 3 && tabs.size() == 1 && preferences.size() == 2, "Exactly six kit contributions");
+                require(Set.copyOf(preferences.stream().map(IExtension::getUniqueIdentifier).toList()).equals(
+                        Set.of("org.protege.ai.kit.ChatPreferences", "org.protege.ai.kit.AgentToolsPreferences")),
+                        "Exactly one registration for each kit preferences panel");
+                var modelPreferences = preferences.stream()
+                        .filter(extension -> extension.getUniqueIdentifier().equals("org.protege.ai.kit.ChatPreferences"))
+                        .findFirst().orElseThrow();
                 for (IExtension extension : concat(tools, tabs, preferences)) {
                     var instance = new AtomicReference<Object>();
                     SwingUtilities.invokeAndWait(() -> {
@@ -75,13 +81,13 @@ public final class KitRuntimeProbe {
                 }
                 NativeTabLifecycleProbe.run(memory, context.getProperty("test.model.endpoint"));
                 verifySettings(memory, consumerBundle);
-                verifyNativePlugins(memory, tabs.getFirst(), preferences.getFirst());
+                verifyNativePlugins(memory, tabs.getFirst(), modelPreferences);
                 String toolProof = verifyRegisteredTools(modelConsumerBundle);
                 Class<?> modelConsumer = modelConsumerBundle.loadClass("org.protege.desktop.consumer.ModelClientConsumer");
                 require(FrameworkUtil.getBundle(modelConsumer) == modelConsumerBundle, "Model consumer must use its separate bundle");
                 Object clientProof = modelConsumer.getMethod("run", String.class)
                         .invoke(null, context.getProperty("test.consumer.endpoint"));
-                return "5 contributions; real saved-tab restore/menu/initialise/select/close and startup-lock regression; shared exported settings consumer; 3 registered tools executed; " + toolProof + "; " + clientProof;
+                return "6 contributions; real saved-tab restore/menu/initialise/select/close and startup-lock regression; shared exported settings consumer; 3 registered tools executed; " + toolProof + "; " + clientProof;
             } finally { context.ungetService(reference); }
         } finally {
             PluginUtilities.getInstance().dispose();

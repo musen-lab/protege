@@ -59,7 +59,7 @@ public class OntologyChatPanelTest {
                 var transcript = components(panel.get(), JTextArea.class).stream().filter(area -> !area.isEditable()).findFirst().orElseThrow();
                 assertTrue(transcript.getText().contains("You: find Shared"));
                 assertTrue(transcript.getText().contains("Assistant: <entity label> find Shared"));
-                components(panel.get(), JButton.class).stream().filter(button -> button.getText().equals("Reset conversation")).findFirst().orElseThrow().doClick();
+                components(panel.get(), JButton.class).stream().filter(button -> button.getText().equals("Reset chat")).findFirst().orElseThrow().doClick();
             });
             SwingUtilities.invokeAndWait(() -> {
                 var transcript = components(panel.get(), JTextArea.class).stream().filter(area -> !area.isEditable()).findFirst().orElseThrow();
@@ -69,7 +69,7 @@ public class OntologyChatPanelTest {
             SwingUtilities.invokeAndWait(() -> {
                 panel.get().close();
                 assertTrue(components(panel.get(), JButton.class).stream()
-                        .filter(button -> button.getText().equals("Send") || button.getText().equals("Reset conversation"))
+                        .filter(button -> button.getText().equals("Send") || button.getText().equals("Reset chat"))
                         .noneMatch(Component::isEnabled));
                 assertFalse(components(panel.get(), JTextArea.class).stream().filter(JTextArea::isEditable).findFirst().orElseThrow().isEnabled());
             });

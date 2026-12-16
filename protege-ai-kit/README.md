@@ -205,7 +205,7 @@ checks, while not selecting unrelated editor suites that contact external servic
 Kit tests use in-memory ontologies/models or loopback HTTP, never a live provider.
 The desktop test verifies all four distribution directories and three zip archives,
 real transitive Felix resolution, headless infrastructure/AI bundle activation,
-all five native registrations, saved-tab compatibility and a separate third-party
+all six native registrations, saved-tab compatibility and a separate third-party
 bundle importing only settings/model. A second compiled, installed and started
 consumer bundle imports the public client and SDK API from the kit, links public
 SDK signatures, constructs independent clients from isolated default settings and

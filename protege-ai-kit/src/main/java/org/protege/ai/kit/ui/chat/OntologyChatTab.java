@@ -34,6 +34,8 @@ public class OntologyChatTab extends OWLWorkspaceTab {
 
     private JLabel status;
     private JPanel content;
+    private JButton preferences;
+    private JPanel fallbackActions;
     private boolean ready;
     private boolean modelListenerAdded;
     private boolean axiomListenerAdded;
@@ -43,10 +45,10 @@ public class OntologyChatTab extends OWLWorkspaceTab {
         if (event.getType() == EventType.ACTIVE_ONTOLOGY_CHANGED
                 || event.getType() == EventType.ONTOLOGY_RELOADED
                 || event.getType() == EventType.ONTOLOGY_LOADED)
-            invalidate("Ontology changed; conversation cleared.");
+            invalidate("");
     };
     private final OWLOntologyChangeListener axiomsChanged = changes ->
-            invalidate("Ontology contents changed; conversation cleared.");
+            invalidate("");
     private OWLModelManager modelManager;
     private OntologyChatPanel chat;
 
@@ -96,16 +98,12 @@ public class OntologyChatTab extends OWLWorkspaceTab {
         status = new JLabel("Loading chat…");
         content = new JPanel(new BorderLayout());
         setLayout(new BorderLayout(6, 6));
-        var controls = new JPanel(new FlowLayout(FlowLayout.LEADING));
-        var preferences = new JButton("Connection preferences…");
+        preferences = new JButton("Connection preferences...");
         preferences.addActionListener(event ->
                 PreferencesDialogPanel.showPreferencesDialog(ModelConnectionPreferencesPanel.LABEL, getOWLEditorKit()));
-        controls.add(preferences); controls.add(status);
-        add(controls, BorderLayout.NORTH); add(content, BorderLayout.CENTER);
-        var notice = new JTextArea("Send transmits conversation and registered tool results to your configured endpoint. "
-                + "Tools read the active ontology and imports. No telemetry or automatic ontology upload.");
-        notice.setEditable(false); notice.setLineWrap(true); notice.setWrapStyleWord(true); notice.setOpaque(false);
-        add(notice, BorderLayout.SOUTH);
+        fallbackActions = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
+        add(status, BorderLayout.NORTH);
+        add(content, BorderLayout.CENTER);
         modelManager = getOWLModelManager();
         modelListenerAdded = true;
         modelManager.addListener(modelChanged);
@@ -130,6 +128,8 @@ public class OntologyChatTab extends OWLWorkspaceTab {
         if (chat != null) chat.close();
         chat = null;
         content.removeAll();
+        fallbackActions.add(preferences);
+        add(fallbackActions, BorderLayout.SOUTH);
         try {
             ModelConnection connection = settings.snapshot();
             var ontology = modelManager.getActiveOntology();
@@ -144,7 +144,8 @@ public class OntologyChatTab extends OWLWorkspaceTab {
                                 && !disposed.get()
                                 && contextRevision.get() == context
                                 && settings.revision() == configuration
-                                && modelManager.getActiveOntology() == ontology));
+                                && modelManager.getActiveOntology() == ontology), preferences);
+                remove(fallbackActions);
                 content.add(chat, BorderLayout.CENTER);
                 status.setText(reason);
             }
@@ -153,7 +154,8 @@ public class OntologyChatTab extends OWLWorkspaceTab {
         } catch (IllegalStateException e) {
             status.setText("The tool registry is unavailable. Reopen this tab after window initialization.");
         }
-        content.revalidate(); content.repaint();
+        status.setVisible(!status.getText().isBlank());
+        revalidate(); repaint();
     }
 
     ChatConversation createConversation(ModelConnection connection, ToolRegistry registry, BooleanSupplier currentContext) {

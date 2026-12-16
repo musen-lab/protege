@@ -8,6 +8,14 @@ entities and list directly asserted named parent/child classes through the exist
 window's registered tools. Shared labels are not unique identifiers; use a full IRI
 to disambiguate. This is not a reasoner or a general ontology-editing interface.
 
+Press **Enter** to send or **Shift+Enter** to insert a newline. The prompt grows
+with explicit and wrapped lines, up to eight lines, then scrolls internally. The
+bottom row has **Connection preferences...** on the left and **Reset chat**, then
+**Send**, on the right. Idle Ready and ontology-change clearing notices are not
+shown; working/error feedback remains. Ontology changes still clear the chat and
+cancel old work. Input-method composition is guarded where Swing reports it;
+native IME confirmation behavior still needs platform-specific manual review.
+
 ## Connection preferences
 
 - **API URL:** an explicit absolute HTTP(S) OpenAI-compatible API base, such as
