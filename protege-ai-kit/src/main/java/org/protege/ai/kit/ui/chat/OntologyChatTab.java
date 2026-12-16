@@ -15,6 +15,7 @@ import org.protege.editor.owl.model.OWLModelManager;
 import org.protege.editor.owl.model.event.EventType;
 import org.protege.editor.owl.model.event.OWLModelManagerListener;
 import org.protege.editor.owl.ui.OWLWorkspaceTab;
+import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyChangeListener;
 
 import javax.swing.*;
@@ -131,11 +132,16 @@ public class OntologyChatTab extends OWLWorkspaceTab {
         fallbackActions.add(preferences);
         add(fallbackActions, BorderLayout.SOUTH);
         try {
-            ModelConnection connection = settings.snapshot();
-            var ontology = modelManager.getActiveOntology();
+            var ontology = activeOntology();
             if (ontology == null) {
-                status.setText("Open an active ontology before chatting.");
+                chat = new OntologyChatPanel(guard -> {
+                    throw new IllegalStateException("No active ontology");
+                }, preferences, () -> false);
+                remove(fallbackActions);
+                content.add(chat, BorderLayout.CENTER);
+                status.setText("");
             } else {
+                ModelConnection connection = settings.snapshot();
                 var registry = AgentToolServices.getRegistry(getOWLEditorKit());
                 long context = contextRevision.get();
                 long configuration = settings.revision();
@@ -144,7 +150,7 @@ public class OntologyChatTab extends OWLWorkspaceTab {
                                 && !disposed.get()
                                 && contextRevision.get() == context
                                 && settings.revision() == configuration
-                                && modelManager.getActiveOntology() == ontology), preferences);
+                                && activeOntology() == ontology), preferences, () -> activeOntology() != null);
                 remove(fallbackActions);
                 content.add(chat, BorderLayout.CENTER);
                 status.setText(reason);
@@ -156,6 +162,12 @@ public class OntologyChatTab extends OWLWorkspaceTab {
         }
         status.setVisible(!status.getText().isBlank());
         revalidate(); repaint();
+    }
+
+    private OWLOntology activeOntology() {
+        var ontology = modelManager.getActiveOntology();
+        // A removed/stale root is not an open document; an empty but managed ontology is.
+        return ontology != null && modelManager.getOntologies().contains(ontology) ? ontology : null;
     }
 
     ChatConversation createConversation(ModelConnection connection, ToolRegistry registry, BooleanSupplier currentContext) {

@@ -10,6 +10,7 @@ import org.protege.editor.core.ui.workspace.*;
 import org.protege.editor.core.ui.workspace.tabs.TabsMenuAction;
 import org.protege.editor.owl.OWLEditorKit;
 import org.protege.editor.owl.model.OWLModelManager;
+import org.protege.editor.owl.model.OWLModelManagerImpl;
 import org.protege.editor.owl.model.OWLWorkspace;
 import org.protege.editor.owl.model.event.OWLModelManagerListener;
 import org.protege.editor.owl.model.selection.OWLSelectionModelImpl;
@@ -17,6 +18,7 @@ import org.protege.editor.owl.ui.OWLWorkspaceViewsTab;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyChangeListener;
+import org.semanticweb.owlapi.model.OWLOntologyID;
 
 import javax.swing.*;
 import java.awt.*;
@@ -46,6 +48,7 @@ public final class NativeTabLifecycleProbe {
                 new Class<?>[]{OWLModelManager.class}, (proxy, method, args) -> {
                     switch (method.getName()) {
                         case "getActiveOntology": return active.get();
+                        case "getOntologies": return ontologyManager.getOntologies();
                         case "get": return objects.get(args[0]);
                         case "put": objects.put(args[0], args[1]); return null;
                         case "addListener": checkEdt(); modelListeners.add((OWLModelManagerListener) args[0]); return null;
@@ -68,8 +71,11 @@ public final class NativeTabLifecycleProbe {
         try {
             // Saved old ID AND real native OWL contribution: no settings, then configured/no ontology, then active ontology.
             for (int scenario = 0; scenario < 3; scenario++) {
-                if (scenario == 1) settings.apply(new ModelConnectionOptions(endpoint, "local-only", 30, null), new char[0]);
-                if (scenario == 2) active.set(ontology);
+                if (scenario == 0 || scenario == 2) active.set(ontology);
+                if (scenario == 1) {
+                    active.set(null);
+                    settings.apply(new ModelConnectionOptions(endpoint, "local-only", 30, null), new char[0]);
+                }
                 for (boolean menu : new boolean[]{false, true}) {
                     var workspace = new AtomicReference<NativeWorkspace>();
                     SwingUtilities.invokeAndWait(() -> {
@@ -95,7 +101,10 @@ public final class NativeTabLifecycleProbe {
                         require(w.getSelectedTab() == chat, "Selected original chat identity");
                         require(!hasErrorPanel(chat), "No initialisation error panel");
                         if (expectedScenario == 0) require(labelContains(chat, "Configure the API URL"), "Unconfigured notice");
-                        if (expectedScenario == 1) require(labelContains(chat, "Open an active ontology"), "No-ontology notice");
+                        if (expectedScenario == 1) {
+                            require(labelContains(chat, "Open an ontology to start chatting."), "No-ontology notice");
+                            require(!button(chat, "Send").isEnabled() && !button(chat, "Reset chat").isEnabled(), "No-ontology controls disabled");
+                        }
                         if (expectedScenario == 2) require(find(chat, JButton.class) != null && labelContains(chat, "New conversation"), "Ready with real tool registry");
                         var nativeTab = w.getWorkspaceTab(OWL);
                         require(nativeTab instanceof OWLWorkspaceViewsTab, "Real known native OWL tab implementation");
@@ -119,12 +128,60 @@ public final class NativeTabLifecycleProbe {
                     });
                 }
             }
+            verifyRealModelLifecycle();
             verifyDisposalBeforeDeferredSetup(memory, editor);
             require(modelListeners.isEmpty() && axiomListeners.isEmpty(), "Cancelled native restore installs no model listeners");
         } finally {
             SwingUtilities.invokeAndWait(registry::dispose);
             ontologyManager.removeOntology(ontology);
         }
+    }
+
+    private static void verifyRealModelLifecycle() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var model = new OWLModelManagerImpl();
+            var workspace = new NativeWorkspace();
+            try {
+                var editor = (OWLEditorKit) allocate(OWLEditorKit.class);
+                set(OWLEditorKit.class, editor, "modelManager", model);
+                var registry = new AgentToolRegistry(new AgentToolPluginLoader(editor).getPlugins());
+                editor.put(AgentToolRegistry.ID, registry);
+                try {
+                    require(model.getActiveOntology() == null && model.getOntologies().isEmpty(), "Actual fresh editor model has no document");
+                    workspace.setup(editor);
+                    clickNativeTabsMenu(workspace, CHAT);
+                    var tab = workspace.getWorkspaceTab(CHAT);
+                    require(labelContains(tab, "Open an ontology to start chatting."), "Actual model no-document notice");
+                    require(!button(tab, "Send").isEnabled() && !button(tab, "Reset chat").isEnabled(), "Actual model disables fresh actions");
+                    var ontology = model.createNewOntology(new OWLOntologyID(), null);
+                    require(ontology.getAxiomCount() == 0 && model.getOntologies().contains(ontology), "Valid empty managed ontology");
+                    require(button(tab, "Send").isEnabled() && !button(tab, "Reset chat").isEnabled(), "Actual create/active events enable Send, not fresh Reset");
+                    require(!model.removeOntology(ontology), "Host does not unload its active/last ontology in place");
+                    var send = button(tab, "Send");
+                    var reset = button(tab, "Reset chat");
+                    closeAll(workspace); // Closing the document window owns tab/session disposal.
+                    require(!send.isEnabled() && !reset.isEnabled(), "Actual close disables actions");
+                } finally { registry.dispose(); }
+            } catch (Exception e) { throw new AssertionError(e); }
+            finally { workspace.dispose(); model.dispose(); }
+        });
+    }
+
+    private static JButton button(Container root, String text) {
+        JButton found = findButton(root, text);
+        if (found == null) throw new AssertionError("Missing button " + text);
+        return found;
+    }
+
+    private static JButton findButton(Container root, String text) {
+        for (Component child : root.getComponents()) {
+            if (child instanceof JButton button && text.equals(button.getText())) return button;
+            if (child instanceof Container container) {
+                JButton found = findButton(container, text);
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 
     private static void restoreUnderStartupLock(NativeWorkspace workspace) throws Exception {

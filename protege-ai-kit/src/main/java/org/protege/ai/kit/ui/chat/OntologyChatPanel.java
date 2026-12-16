@@ -20,14 +20,24 @@ public final class OntologyChatPanel extends JPanel implements AutoCloseable {
     private final JButton reset = new JButton("Reset chat");
     private final JLabel status = new JLabel();
     private final ChatController controller;
+    private final BooleanSupplier ontologyAvailable;
+    private final Action submitAction;
     private boolean composing;
+    private boolean hasConversation;
+    private boolean closed;
 
     public OntologyChatPanel(Function<BooleanSupplier, ChatConversation> conversations) {
         this(conversations, null);
     }
 
     OntologyChatPanel(Function<BooleanSupplier, ChatConversation> conversations, JButton preferences) {
+        this(conversations, preferences, () -> true);
+    }
+
+    OntologyChatPanel(Function<BooleanSupplier, ChatConversation> conversations, JButton preferences,
+                      BooleanSupplier ontologyAvailable) {
         requireEdt();
+        this.ontologyAvailable = java.util.Objects.requireNonNull(ontologyAvailable);
         setLayout(new BorderLayout(8, 8));
         transcript.setEditable(false);
         transcript.setLineWrap(true);
@@ -52,12 +62,12 @@ public final class OntologyChatPanel extends JPanel implements AutoCloseable {
         compose.add(actions, BorderLayout.SOUTH);
         add(compose, BorderLayout.SOUTH);
         controller = new ChatController(conversations, this::update, SwingUtilities::invokeLater, Duration.ofSeconds(90));
-        var submit = new AbstractAction() {
+        submitAction = new AbstractAction() {
             @Override public void actionPerformed(ActionEvent event) { submit(); }
         };
-        send.addActionListener(submit);
+        send.addActionListener(submitAction);
         input.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "send-message");
-        input.getActionMap().put("send-message", submit);
+        input.getActionMap().put("send-message", submitAction);
         input.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, KeyEvent.SHIFT_DOWN_MASK), "insert-break");
         // Input methods normally consume their confirmation key before Swing bindings run.
         // Also guard the action while an input method reports uncommitted text.
@@ -69,17 +79,37 @@ public final class OntologyChatPanel extends JPanel implements AutoCloseable {
             @Override public void caretPositionChanged(InputMethodEvent event) {}
         });
         reset.addActionListener(event -> {
+            if (closed || !hasConversation) return;
             input.setText("");
+            hasConversation = false;
             controller.reset("Conversation cleared.");
+            refreshControls(false);
         });
+        refreshControls(false);
     }
 
     private void submit() {
-        if (!composing && send.isEnabled() && input.isEnabled() && controller.send(input.getText())) {
+        if (!ontologyAvailable.getAsBoolean()) {
+            refreshControls(controller.isBusy());
+            return;
+        }
+        if (!closed && !composing && send.isEnabled() && input.isEnabled() && controller.send(input.getText())) {
             input.setText("");
+            hasConversation = true;
             // The controller also guards queued/repeated actions before its EDT update arrives.
-            send.setEnabled(false);
-            input.setEnabled(false);
+            refreshControls(true);
+        }
+    }
+
+    private void refreshControls(boolean busy) {
+        boolean available = !closed && ontologyAvailable.getAsBoolean();
+        submitAction.setEnabled(available && !busy);
+        send.setEnabled(available && !busy);
+        input.setEnabled(available && !busy);
+        reset.setEnabled(available && hasConversation);
+        if (!closed && !available) {
+            status.setText("Open an ontology to start chatting.");
+            status.setVisible(true);
         }
     }
 
@@ -91,20 +121,22 @@ public final class OntologyChatPanel extends JPanel implements AutoCloseable {
             case ERROR -> transcript.append("Error: " + update.text() + "\n\n");
             case RESET -> transcript.setText("");
         }
-        send.setEnabled(!update.busy());
-        input.setEnabled(!update.busy());
+        hasConversation = update.kind() != ChatController.Kind.RESET;
         status.setText(update.busy()
                 ? "Working..."
                 : update.kind() == ChatController.Kind.ERROR || update.kind() == ChatController.Kind.RESET
                     ? update.text() : "");
         status.setVisible(!status.getText().isBlank());
+        refreshControls(update.busy());
         transcript.setCaretPosition(transcript.getDocument().getLength());
     }
 
     public void ontologyChanged() {
         requireEdt();
         input.setText("");
+        hasConversation = false;
         controller.reset("");
+        refreshControls(false);
     }
 
     private static void requireEdt() {
@@ -115,8 +147,9 @@ public final class OntologyChatPanel extends JPanel implements AutoCloseable {
 
     @Override public void close() {
         requireEdt();
+        closed = true;
         controller.close();
-        send.setEnabled(false); reset.setEnabled(false); input.setEnabled(false);
+        refreshControls(false);
         status.setText("Closed");
         status.setVisible(true);
     }

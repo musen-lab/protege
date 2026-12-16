@@ -39,7 +39,9 @@ public class ChatConnectionFailureTest {
                 var settings = ModelConnectionSettingsFixture.empty();
                 settings.apply(new ModelConnectionOptions(server.origin() + "/v1", "local-model", 1, null), new char[0]);
                 var manager = mock(OWLModelManager.class);
-                when(manager.getActiveOntology()).thenReturn(OWLManager.createOWLOntologyManager().createOntology());
+                var ontology = OWLManager.createOWLOntologyManager().createOntology();
+                when(manager.getActiveOntology()).thenReturn(ontology);
+                when(manager.getOntologies()).thenReturn(java.util.Set.of(ontology));
                 var editor = mock(OWLEditorKit.class);
                 var registry = new AgentToolRegistry(List.of());
                 when(editor.get(AgentToolRegistry.ID)).thenReturn(registry);

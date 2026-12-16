@@ -16,6 +16,12 @@ shown; working/error feedback remains. Ontology changes still clear the chat and
 cancel old work. Input-method composition is guarded where Swing reports it;
 native IME confirmation behavior still needs platform-specific manual review.
 
+Without an active ontology still managed by the window, Send (including Enter)
+is disabled and the tab shows **Open an ontology to start chatting.** Connection
+preferences remain available. A valid empty ontology is sufficient; having no
+entities is not the same as having no ontology. Reset chat is disabled until a
+message/conversation exists, and is available during a request to cancel it.
+
 ## Connection preferences
 
 - **API URL:** an explicit absolute HTTP(S) OpenAI-compatible API base, such as

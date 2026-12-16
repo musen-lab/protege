@@ -48,6 +48,7 @@ public class OntologyChatTabTest {
         var ontology = OWLManager.createOWLOntologyManager().createOntology();
         var active = new AtomicReference<>(ontology);
         when(modelManager.getActiveOntology()).thenAnswer(call -> active.get());
+        when(modelManager.getOntologies()).thenAnswer(call -> java.util.Set.of(active.get()));
         var editor = mock(OWLEditorKit.class);
         var registry = new AgentToolRegistry(List.of());
         when(editor.get(AgentToolRegistry.ID)).thenReturn(registry);
@@ -137,6 +138,9 @@ public class OntologyChatTabTest {
     @Test public void invalidSettingsShowConfigurationStateWithoutCreatingModel() throws Exception {
         var settings = ModelConnectionSettingsFixture.empty();
         var modelManager = mock(OWLModelManager.class);
+        var ontology = OWLManager.createOWLOntologyManager().createOntology();
+        when(modelManager.getActiveOntology()).thenReturn(ontology);
+        when(modelManager.getOntologies()).thenReturn(java.util.Set.of(ontology));
         var tab = new OntologyChatTab(settings) {
             @Override public OWLModelManager getOWLModelManager() { return modelManager; }
             @Override ChatConversation createConversation(ModelConnection c, ToolRegistry r, BooleanSupplier g) {

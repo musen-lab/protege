@@ -72,6 +72,7 @@ public class ChatTabLifecycleTest {
         var model = mock(OWLModelManager.class);
         var active = new AtomicReference<OWLOntology>();
         when(model.getActiveOntology()).thenAnswer(call -> active.get());
+        when(model.getOntologies()).thenAnswer(call -> active.get() == null ? java.util.Set.of() : java.util.Set.of(active.get()));
         var ontology = OWLManager.createOWLOntologyManager().createOntology();
         doAnswer(call -> {
             active.set(ontology);

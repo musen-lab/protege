@@ -188,7 +188,10 @@ public class ChatComposerTest {
                 size(panel, 450);
                 assertEquals(cap, scroll.getHeight());
                 assertTrue(find(panel, JTextArea.class).stream().filter(t -> !t.isEditable()).findFirst().orElseThrow().getHeight() > 200);
+                assertFalse("Draft alone is not a conversation", button(panel, "Reset chat").isEnabled());
                 button(panel, "Reset chat").doClick();
+                assertFalse(input.getText().isEmpty());
+                panel.ontologyChanged();
                 size(panel, 450);
                 assertEquals("", input.getText());
                 assertEquals(minimum, scroll.getHeight());
